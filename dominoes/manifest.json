@@ -1,0 +1,12 @@
+{
+  "name": "Domino Rally",
+  "short_name": "Dominoes",
+  "description": "Build domino runs and knock them down.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "any",
+  "background_color": "#bfe6ff",
+  "theme_color": "#bfe6ff",
+  "icons": [{ "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }]
+}
