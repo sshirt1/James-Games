@@ -8,6 +8,8 @@ import { NetHost, NetClient, createPeer, randomCode, hostPeerId } from './net.js
 import { account, signIn, signOut, verify, supabaseClient as sb } from '../pinochle/js/account.js';
 import { avatarHTML, wantAvatars, onAvatars, openAvatarBuilder } from '../pinochle/js/avatar.js';
 import { Media } from '../pinochle/js/media.js';
+// Host tools: the 👥 players panel and the countdown pill (shared by the online games).
+import { HostTools } from '../pinochle/js/hosttools.js';
 
 const E = window.LetterListsEngine;
 const PACKS = window.LL_PACKS;
@@ -22,8 +24,12 @@ const ROUNDS = [3, 5, 8, 10];
 const TARGETS = [10, 20, 30, 50];
 
 function loadJSON(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }
-const DEFAULT_CFG = { mode: 'classic', count: 6, time: 120, allLetters: false, packs: ['easy'], cancel: true, bonus: false, endType: 'rounds', endValue: 5 };
+// Online host time limits, so nobody gets stuck: checking the answers, and the scores before the next round.
+const CHECK_TIMES = [[60, '1 min'], [120, '2 min'], [180, '3 min'], [0, '∞ None']];
+const NEXT_TIMES = [[0, '👆 Host taps'], [15, '15 s'], [30, '30 s'], [60, '1 min']];
+const DEFAULT_CFG = { mode: 'classic', count: 6, time: 120, allLetters: false, packs: ['easy'], cancel: true, bonus: false, endType: 'rounds', endValue: 5, checkTime: 120, nextTime: 30 };
 const cfg = Object.assign({}, DEFAULT_CFG, loadJSON(CFG_KEY) || {});
+for (const [k, opts] of [['checkTime', CHECK_TIMES], ['nextTime', NEXT_TIMES]]) if (!opts.some((o) => o[0] === cfg[k])) cfg[k] = DEFAULT_CFG[k];
 let bots = loadJSON(BOTS_KEY) || [{ level: 'medium' }, { level: 'easy' }];
 let easyOn = localStorage.getItem(EASY_KEY) === '1';
 const form = { name: localStorage.getItem(NAME_KEY) || '', code: '', pin: '', signName: '', showSignIn: false, newCat: '' };
@@ -51,9 +57,9 @@ function saveCfg(c) { try { localStorage.setItem(CFG_KEY, JSON.stringify(c)); } 
 
 /* ───────── who's who ───────── */
 const mySeat = () => (S ? (isLocal() ? 0 : (S.players[NET.seat] ? NET.seat : null)) : null);
-const awaySeats = () => (S ? S.players.map((p, k) => (p.away ? k : -1)).filter((k) => k >= 0) : []);
+const awaySeats = () => (S ? S.players.map((p, k) => (p.away || p.out ? k : -1)).filter((k) => k >= 0) : []);
 const nameOf = (k) => (k === mySeat() ? 'You' : S.players[k].name);
-const pAvatar = (p) => (p.away ? '💤' : p.kind === 'bot' ? '🤖' : avatarHTML(p.userId, '🙂'));
+const pAvatar = (p) => (p.out ? '🚫' : p.away ? '💤' : p.kind === 'bot' ? '🤖' : avatarHTML(p.userId, '🙂'));
 const catLabel = (c) => `${c.emoji} ${esc(c.name)}`;
 
 /* ───────── clocks ───────── */
@@ -77,6 +83,7 @@ const savedLocal = () => { const x = loadJSON(LOCAL_KEY); return x && x.S && x.S
 /* ───────── the game loop (on the device that runs the game) ───────── */
 function pump() {
   if (isHost() && NET.lobby) autoMode(NET.cfg, NET.lobby.length);
+  if (isHost() && S) { armTimer(); until = S.deadline || 0; }
   if (runsGame() && S && S.phase === 'write' && mySeat() != null && mineKey === roundKey()) E.setAnswers(S, mySeat(), mine);
   recordTeam(); save(); broadcast(); syncMine(); render(); sounds(); maybeReport();
 }
@@ -92,9 +99,25 @@ function finishWriting() {
   pump();
 }
 
-let voteTimer = 0;
+let voteTimer = 0, timerKey = '';
+let until = 0;   // this device's clock time when the checking (or the scores on show) runs out; 0 = no clock
+// A new step starts its clock: the host's time for checking the answers, or for looking at the scores.
+function armTimer() {
+  const key = `${S.id}:${S.round}:${S.phase}`;
+  if (key === timerKey) return;
+  timerKey = key;
+  const secs = !S.timers ? 0 : S.phase === 'vote' ? S.timers.check : S.phase === 'reveal' ? S.timers.next : 0;
+  S.deadline = secs ? Date.now() + secs * 1000 : 0;
+}
+function hostTimeUp() {
+  if (!isHost() || !S || !S.deadline || Date.now() < S.deadline) return;
+  S.deadline = 0;
+  if (S.phase === 'vote') { E.finishVotes(S); pump(); }
+  else if (S.phase === 'reveal') { if (!E.next(S)) pump(); }
+}
 function tick() {
   updateClock();
+  hostTimeUp();
   if (!S || !runsGame() || S.paused != null) return;
   const now = Date.now();
   if (S.phase === 'write') {
@@ -139,6 +162,14 @@ function handle(seat, msg) {
       return err;
     }
     case 'endNow': if (seat !== 0) return 'Only the host can stop the timer.'; finishWriting(); return null;
+    case 'more':
+      if (seat !== 0) return 'Only the host can do that.';
+      if (S.phase === 'write' && S.paused == null && Date.now() >= S.goAt) { S.endsAt = Math.max(S.endsAt, Date.now()) + 30000; S.cfg.time += 30; pump(); }
+      else if (S.deadline) { S.deadline += (S.phase === 'vote' ? 30 : 15) * 1000; pump(); }
+      return null;
+    case 'hold':
+      if (seat !== 0) return 'Only the host can do that.';
+      S.deadline = 0; pump(); return null;
     case 'next': {
       if (seat !== 0) return 'Only the host can start the next round.';
       const err = E.next(S);
@@ -273,7 +304,7 @@ function hostOnJoin(conn, msg) {
   }
   const k = S.players.findIndex((p, j) => j > 0 && token && p.token === token);
   if (k < 0) return { error: 'This game has already started. Ask the host to start a new one.' };
-  Object.assign(S.players[k], { name, userId: userId || S.players[k].userId, away: false, peerId: conn.peer, cam: false, mic: false });
+  Object.assign(S.players[k], { name, userId: userId || S.players[k].userId, away: false, out: false, peerId: conn.peer, cam: false, mic: false });
   return { seat: k };
 }
 function hostOnMessage(seat, msg, conn) {
@@ -297,19 +328,60 @@ function hostOnLeave(seat) {
   pump();
 }
 
+// The host takes someone out: the game stops waiting for them. They come back by joining with the code.
+const tools = new HostTools({
+  before: $('helpBtn'),
+  code: () => NET.code,
+  rows: toolRows,
+  kickText: () => (S ? 'The game won’t wait for them anymore. Their points are kept.' : 'They leave the room.'),
+  onKick: kick,
+});
+function toolRows() {
+  if (!isHost()) return [];
+  if (!S) return (NET.lobby || []).map((x, k) => [x, k]).filter(([x]) => !x.host).map(([x, k]) => ({ seat: k, name: x.name, avatar: avatarHTML(x.userId, '🙂'), status: 'in the room', canKick: true }));
+  return S.players.map((p, k) => [p, k]).filter(([p, k]) => k > 0 && p.kind === 'human').map(([p, k]) => ({
+    seat: k, name: p.name, avatar: pAvatar(p), canKick: !p.out,
+    status: p.out ? '🚫 taken out: they can join again with the code' : p.away ? '💤 away'
+      : S.phase === 'write' ? (S.done[k] ? '✅ done writing' : '✏️ still writing')
+      : S.phase === 'vote' ? (S.checked?.[k] ? '✅ done checking' : '🔍 still checking') : '🙂 here',
+  }));
+}
+function kick(k) {
+  if (!isHost() || k <= 0) return;
+  const bye = (what) => ({ t: 'error', fatal: true, error: `The host took you out of this ${what}. You can join again with the code.` });
+  if (!S) {
+    const L = NET.lobby; if (!L?.[k]) return;
+    NET.net.kick(k, bye('room'));
+    L.splice(k, 1); shiftConns(k + 1, -1);
+    pump(); return;
+  }
+  const p = S.players[k]; if (!p || p.out) return;
+  NET.net.kick(k, bye('game'));
+  Object.assign(p, { out: true, away: false, peerId: null, cam: false, mic: false });
+  toast(`${p.name} is out of the game.`);
+  pump();
+}
+function renderHostTools() {
+  tools.show(isHost() && !!(S || NET.lobby));
+  tools.refresh();
+  const on = S && (S.phase === 'vote' || S.phase === 'reveal') && until;
+  tools.clock(on ? until : 0, S?.phase === 'vote' ? 'Checking' : 'Next round in', true);
+}
+
 function startOnline() {
   const L = NET.lobby, c = NET.cfg;
   if (L.length < 2) { toast('Wait for someone to join.'); return; }
   try { S = E.newGame({ players: L.map((x) => ({ name: x.name, kind: 'human' })), cfg: c, custom: customList }); } catch (e) { toast(e.message); return; }
   S.players.forEach((p, k) => Object.assign(p, { token: L[k].token, userId: L[k].userId, peerId: L[k].peerId, cam: L[k].cam, mic: L[k].mic, away: false }));
   S.online = { code: NET.code };
+  S.timers = { check: c.checkTime || 0, next: c.nextTime || 0 }; timerKey = '';
   E.startRound(S);
   saveCfg(c); Object.assign(cfg, c);
   NET.lobby = null; lastReport = '';
   pump();
 }
 function backToLobby() {
-  const keep = S.players.map((p, k) => k).filter((k) => k === 0 || !S.players[k].away);
+  const keep = S.players.map((p, k) => k).filter((k) => k === 0 || (!S.players[k].away && !S.players[k].out));
   NET.lobby = keep.map((k) => { const p = S.players[k]; return lobbySeat({ name: p.name, host: k === 0, token: p.token, userId: p.userId, peerId: p.peerId, cam: !!p.cam, mic: !!p.mic }); });
   for (const [c, s] of NET.net.conns) { const i = keep.indexOf(s); if (i >= 0) NET.net.conns.set(c, i); else c.close(); }
   S = null; ui = null; localStorage.removeItem(ONLINE_KEY);
@@ -320,6 +392,8 @@ function backToLobby() {
 function viewFor(seat) {
   const v = JSON.parse(JSON.stringify(S));
   delete v.plan; delete v.seed;
+  v.timeLeft = S.deadline ? Math.max(0, S.deadline - Date.now()) : 0;
+  delete v.deadline;
   v.players.forEach((p) => { delete p.token; });
   if (v.phase === 'write') {
     v.filledCount = S.answers.map((_, k) => E.filled(S, k));
@@ -379,6 +453,7 @@ function clientOnMessage(msg) {
     case 'welcome': NET.seat = msg.seat; break;
     case 'state':
       NET.seat = msg.seat; NET.code = msg.code; NET.lobby = null; S = msg.S;
+      until = S.timeLeft ? Date.now() + S.timeLeft : 0;
       if (msg.now) NET.skew = Date.now() - msg.now;
       syncMine(); render(); sounds(); maybeReport();
       break;
@@ -398,6 +473,7 @@ function leaveOnline(quiet) {
   try { NET.peer?.destroy(); } catch (e) { /* */ }
   const was = NET.mode;
   Object.assign(NET, { mode: 'offline', seat: 0, code: '', peer: null, net: null, lobby: null, lost: false, skew: 0 });
+  until = 0; timerKey = '';
   if (quiet) return;
   if (was === 'host') localStorage.removeItem(ONLINE_KEY);
   setURL({});
@@ -649,6 +725,7 @@ function render() {
   renderModal();
   renderSheet();
   renderMedia();
+  renderHostTools();
 }
 
 function renderTop() {
@@ -688,6 +765,7 @@ function renderBar() {
     if (!rolling() && S.paused == null && timeLeft() > 0) {
       btns += iAmDone() ? '<button class="btn gray" data-a="undone">✏️ Keep writing</button>' : '<button class="btn go" data-a="done">✅ Done</button>';
       if (isHost() && iAmDone()) btns += '<button class="btn gray small" data-a="endNow">⏹️ Stop timer</button>';
+      if (isHost()) btns += '<button class="btn gray small" data-a="more">➕ Time</button>';
     }
     if (isLocal() && S.paused != null) btns += '<button class="btn go" data-a="resume">▶️ Keep playing</button>';
   }
@@ -736,7 +814,8 @@ function renderPlayers() {
   const filledN = (k) => (S.filledCount ? S.filledCount[k] : E.filled(S, k));
   $('players').innerHTML = S.players.map((p, k) => {
     let st = '';
-    if (p.away) st = '💤';
+    if (p.out) st = '🚫';
+    else if (p.away) st = '💤';
     else if (S.phase === 'write') st = (S.done[k] ? '✅ ' : '✏️ ') + `${k === me ? mine.filter((a) => E.norm(a)).length : filledN(k)}/${S.cats.length}`;
     else if (S.phase === 'vote' && p.kind === 'human') st = S.checked?.[k] ? '✅' : '🔍';
     return `<div class="pl ${k === me ? 'me' : ''}"><span class="av" data-vid="${k}">${pAvatar(p)}</span><span class="nm">${esc(nameOf(k))}${mediaTags(p)}</span><span class="st">${st}</span><span class="sc">${S.scores[k]}</span></div>`;
@@ -810,8 +889,9 @@ function resultsHTML() {
   const me = mySeat(), phase = S.phase, away = awaySeats();
   const voting = phase === 'vote', final = phase === 'over', match = S.cfg.mode === 'match';
   const L = S.last;
+  const pillRoom = online() && until && (voting || phase === 'reveal') ? '<div style="height:44px"></div>' : '';
   const people = S.players.filter((p, k) => p.kind === 'human' && !away.includes(k)).length;
-  let h = `<h2>${voting ? '🔍 Check the answers' : final ? '🏆 Game over!' : `⭐ Round ${S.round}`} <span class="tile" style="display:inline-grid;width:52px;height:52px;font-size:36px;border-radius:12px;vertical-align:middle;box-shadow:0 4px 0 var(--golddk)">${S.letter}</span> <span class="modechip">${modeTxt(S.cfg.mode)}</span></h2>`;
+  let h = pillRoom + `<h2>${voting ? '🔍 Check the answers' : final ? '🏆 Game over!' : `⭐ Round ${S.round}`} <span class="tile" style="display:inline-grid;width:52px;height:52px;font-size:36px;border-radius:12px;vertical-align:middle;box-shadow:0 4px 0 var(--golddk)">${S.letter}</span> <span class="modechip">${modeTxt(S.cfg.mode)}</span></h2>`;
   if (voting) {
     h += `<p>🟨 <b>Yellow</b> ones: the game doesn’t know them. ${people === 1 ? 'You decide: 👍 counts, 👎 doesn’t.' : 'Vote! 👍 counts, 👎 doesn’t. A tie counts.'}</p>
       <p class="soft" style="font-size:16px">👆 Tap <b>any</b> answer to vote on it, or to say it’s the <b>same</b> as someone else’s (👯 same color = same answer).</p>`;
@@ -856,7 +936,7 @@ function resultsHTML() {
     const waiting = S.players.map((p, k) => k).filter((k) => S.players[k].kind === 'human' && !away.includes(k) && !S.checked?.[k]);
     h += `<p class="soft">${left ? `👆 ${left} yellow answer${left === 1 ? '' : 's'} to vote on.` : '👍 You’ve voted on all the yellow ones.'}${!mineDone || people === 1 ? '' : ` ⏳ Waiting for ${waiting.map((k) => esc(S.players[k].name)).join(', ') || '…'}`}</p>`;
     h += '<div class="row">' + (me == null ? '' : mineDone ? '<button class="btn gray" data-a="checked" data-v="0">✏️ Keep checking</button>' : '<button class="btn go" data-a="checked" data-v="1">✅ Done checking</button>')
-      + (isHost() && people > 1 ? '<button class="btn gray small" data-a="endVotes">⏭️ Score it now</button>' : '') + '</div>';
+      + (isHost() && people > 1 ? '<button class="btn gray small" data-a="endVotes">⏭️ Score it now</button>' : '') + (isHost() && until ? '<button class="btn gray small" data-a="more">➕ Time</button>' : '') + (isHost() ? '<button class="btn gray small" data-a="people">👥 Players</button>' : '') + '</div>';
     return h;
   }
   h += `<p class="soft" style="font-size:15px">${match ? '👯 Match mode: 1 point for each other person with the same answer · no match = 0'
@@ -882,7 +962,7 @@ function resultsHTML() {
   } else {
     const last = E.isLastRound(S);
     h += `<p class="soft">${last ? 'That was the last round!' : S.cfg.endType === 'rounds' ? `${S.cfg.endValue - S.round} round${S.cfg.endValue - S.round === 1 ? '' : 's'} left.` : `First to ${S.cfg.endValue} wins.`}</p>`;
-    h += isBoss() ? `<div class="row"><button class="btn go" data-a="next">${last ? (S.team ? '🤝 See our score' : '🏆 See who won') : '▶️ Next round'}</button></div>` : '<p class="soft">⏳ Waiting for the host…</p>';
+    h += isBoss() ? `<div class="row"><button class="btn go" data-a="next">${last ? (S.team ? '🤝 See our score' : '🏆 See who won') : '▶️ Next round'}</button>${isHost() && until ? '<button class="btn gray small" data-a="hold">✋ Wait</button>' : ''}${isHost() ? '<button class="btn gray small" data-a="people">👥 Players</button>' : ''}</div>` : '<p class="soft">⏳ Waiting for the host…</p>';
   }
   return h;
 }
@@ -1019,6 +1099,9 @@ function settingsHTML(c, edit, customCount) {
     <div class="step"><span>⭐ Bonus words</span>${seg([[0, 'Off'], [1, 'On']], c.bonus ? 1 : 0, 'cfgBonus')}</div>`}
     <div class="step"><span>🏁 Game ends</span>${seg([['rounds', '🔁 After rounds'], ['points', '⭐ At a score']], c.endType, 'cfgEnd')}</div>
     <div class="step"><span>${c.endType === 'rounds' ? 'Rounds' : 'Points to win'}</span>${seg((c.endType === 'rounds' ? ROUNDS : TARGETS).map((v) => [v, `${v}`]), c.endValue, 'cfgValue')}</div>
+    ${online() ? `<div class="step"><span>🔍 Time to check</span>${seg(CHECK_TIMES, c.checkTime ?? 0, 'cfgCheckTime')}</div>
+    <div class="step"><span>⏭️ Next round</span>${seg(NEXT_TIMES, c.nextTime ?? 0, 'cfgNextTime')}</div>
+    <p class="soft" style="font-size:14px">When checking time runs out, the answers are scored. 👥 lets you take out someone who’s stuck.</p>` : ''}
   </div>`;
 }
 const editCfg = () => (online() ? NET.cfg : cfg);
@@ -1110,6 +1193,9 @@ async function act(a, v) {
     case 'vote': { const [p, c, y] = v.split('|').map(Number); const cur = (S.votes[`${p}.${c}`] || {})[mySeat()]; send({ t: 'vote', p, c, v: cur === y ? null : y }); return; }
     case 'flip': { const [p, c] = v.split('|').map(Number); send({ t: 'flip', p, c }); return; }
     case 'endVotes': send({ t: 'endVotes' }); return;
+    case 'more': send({ t: 'more' }); return;
+    case 'people': tools.open(); return;
+    case 'hold': send({ t: 'hold' }); return;
     case 'checked': send({ t: 'checked', on: !!n }); return;
     case 'ans': { const [p, c] = v.split('|').map(Number); sheet = { p, c, key: roundKey() }; renderSheet(); return; }
     case 'sheetClose': sheet = null; renderSheet(); return;
@@ -1161,6 +1247,8 @@ async function act(a, v) {
       return;
     }
     // settings (the computer setup screen, or the host in the lobby)
+    case 'cfgCheckTime': if (isHost() && CHECK_TIMES.some((o) => o[0] === n)) { NET.cfg.checkTime = n; pump(); } return;
+    case 'cfgNextTime': if (isHost() && NEXT_TIMES.some((o) => o[0] === n)) { NET.cfg.nextTime = n; pump(); } return;
     case 'cfgMode': case 'cfgCount': case 'cfgTime': case 'cfgLetters': case 'cfgCancel': case 'cfgBonus': case 'cfgEnd': case 'cfgValue': case 'cfgPack': {
       if (online() && !isHost()) return;
       const c = editCfg();

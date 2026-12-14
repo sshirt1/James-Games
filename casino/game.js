@@ -6,6 +6,8 @@ import { account, signIn, signOut, verify, supabaseClient as sb } from '../pinoc
 import { avatarHTML, wantAvatars, onAvatars, openAvatarBuilder } from '../pinochle/js/avatar.js';
 // Camera and microphone: Pinochle's peer-to-peer Media class (each person calls every other person), as in Yaniv.
 import { Media } from '../pinochle/js/media.js';
+// Host tools: a turn time limit and the 👥 players panel (shared by the online games).
+import { HostTools, TurnClock, TURN_TIMES, TURN_DEFAULT, okTurnTime } from '../pinochle/js/hosttools.js';
 
 const E = window.CasinoEngine;
 const KEY = 'casino.v1', ONLINE_KEY = 'casino.online.v1', SETUP_KEY = 'casino.setup';
@@ -31,6 +33,73 @@ const myToken = localStorage.getItem(TOKEN_KEY);
 // Online state. mode: 'offline', 'host' or 'client'.
 const NET = { mode: 'offline', seat: 0, code: '', peer: null, net: null, lobby: null, target: 21, msg: '', busy: false, lost: false };
 const online = () => NET.mode !== 'offline';
+
+/* ───────── host tools, so nobody gets stuck ───────── */
+// The host picks a turn time limit in the lobby (2 minutes to start). When a person's turn runs out, the
+// computer plays that card for them, and they play their next turn as normal. From 👥 the host can take a stuck
+// player out: the computer plays their seat until they come back with the code.
+NET.turnTime = okTurnTime(setup.turnTime) ? setup.turnTime : TURN_DEFAULT;
+let moves = 0;        // host: counts moves, so every move restarts the clock
+let turnUntil = 0;    // this device's clock time when the current turn runs out (0 = no clock)
+const turnClock = new TurnClock({
+  key: () => (NET.mode === 'host' && S && S.phase === 'play' && S.turnTime && !S.preview && !botPlays(S.turn) ? `${S.id}|${S.handNo}|${S.turn}|${moves}` : ''),
+  seconds: () => S?.turnTime || 0,
+  onTimeUp: turnTimeUp,
+});
+function turnTimeUp() {
+  if (NET.mode !== 'host' || !S || S.phase !== 'play' || S.preview) return;
+  const k = S.turn, p = S.players[k];
+  if (botPlays(k)) return;
+  try { E.apply(S, k, E.chooseMove(S, k, 'medium')); } catch (e) { console.warn('timed-out move failed', e); return; }
+  moves++;
+  S.log.push(`⏱️ Time’s up! The computer played for ${p.name}.`);
+  pump();
+}
+const tools = new HostTools({
+  before: $('menuBtn'),
+  code: () => NET.code,
+  rows: toolRows,
+  kickText: () => (S ? 'The computer plays their cards from now on.' : 'They leave the room.'),
+  onKick: kick,
+});
+function toolRows() {
+  if (S) {
+    return S.players.map((p, k) => [p, k]).filter(([p, k]) => k !== NET.seat && p.remote).map(([p, k]) => ({
+      seat: k, name: p.name, avatar: pAvatar(p),
+      status: p.away ? '🤖 the computer plays for them until they come back' : S.phase === 'play' && S.turn === k ? '👉 their turn' : '🙂 here',
+      canKick: !p.away,
+    }));
+  }
+  return (NET.lobby || []).map((x, i) => [x, i]).filter(([x]) => !x.host).map(([x, i]) => ({ seat: i, name: x.name, avatar: avatarHTML(x.userId, '🙂'), status: 'in the room', canKick: true }));
+}
+// The host takes someone out: in the lobby they just leave; in a game the computer takes their seat.
+function kick(k) {
+  if (NET.mode !== 'host' || k === NET.seat) return;
+  const bye = { t: 'error', fatal: true, error: 'The host took you out of this game. You can join again with the code.' };
+  if (!S) {
+    const L = NET.lobby; if (!L?.[k] || L[k].host) return;
+    NET.net.kick(k, bye);
+    L.splice(k, 1); shiftConns(k + 1, -1);
+    pump(); return;
+  }
+  const p = S.players[k]; if (!p || !p.remote || p.away) return;
+  NET.net.kick(k, bye);
+  Object.assign(p, { away: true, peerId: null, cam: false, mic: false });
+  S.log.push(`🤖 ${p.name} is out. The computer plays for them until they come back.`);
+  pump();
+}
+function renderHostTools() {
+  tools.show(NET.mode === 'host' && !!(S || NET.lobby));
+  tools.refresh();
+  const on = online() && S && S.phase === 'play' && turnUntil && !S.preview && !botPlays(S.turn);
+  tools.clock(on ? turnUntil : 0, on ? (S.turn === mySeat() ? 'Your turn' : S.players[S.turn].name) : '');
+}
+function turnTimeHTML(host) {
+  const label = (TURN_TIMES.find((o) => o[0] === NET.turnTime) || [, '?'])[1];
+  if (!host) return `<p class="soft">⏱️ Time for each turn: ${label}</p>`;
+  return `<div class="step"><span>⏱️ Turn time</span><div class="seg">${TURN_TIMES.map(([v, t]) => `<button class="${NET.turnTime === v ? 'on' : ''}" data-a="turnTime" data-v="${v}">${t}</button>`).join('')}</div></div>
+    <p class="soft" style="font-size:14px">When time runs out, the computer plays that turn. 👥 lets you take out someone who’s stuck.</p>`;
+}
 
 function loadJSON(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }
 function save() {
@@ -65,6 +134,7 @@ const nameOf = (k) => (k === mySeat() ? 'You' : S.players[k].name);
 
 /* ───────── game loop (on this device, or on the host) ───────── */
 function pump() {
+  if (NET.mode === 'host' && S) { S.turnEnds = turnClock.update(); turnUntil = S.turnEnds; }
   clearTimeout(timer); save(); broadcast(); render(); turnDing(); maybeReport();
   if (!S || NET.mode === 'client' || S.phase !== 'play') return;
   const p = S.turn;
@@ -90,6 +160,7 @@ function applyMove(seat, mv) {
   const L = E.legal(S, seat, m);
   if (!L.ok) return L.why;
   E.apply(S, seat, m);
+  moves++;
   pump();
   return null;
 }
@@ -189,6 +260,7 @@ function startOnline() {
   S = E.newGame({ players: L.map((x) => ({ name: x.name, ai: null })), target: NET.target });
   S.players.forEach((p, k) => Object.assign(p, { token: L[k].token, userId: L[k].userId, peerId: L[k].peerId, cam: L[k].cam, mic: L[k].mic, away: false, remote: !L[k].host }));
   S.online = { code: NET.code };
+  S.turnTime = NET.turnTime; turnClock.reset();
   NET.lobby = null; sel = { card: null, items: [] };
   pump();
 }
@@ -198,6 +270,7 @@ function backToLobby() {
   const order = S.players.map((p, k) => k).filter((k) => k === 0 || !S.players[k].away);
   for (const [c, s] of NET.net.conns) { const i = order.indexOf(s); if (i >= 0) NET.net.conns.set(c, i); else c.close(); }
   NET.target = S.target;
+  NET.turnTime = S.turnTime ?? NET.turnTime;
   S = null; ui = null; localStorage.removeItem(ONLINE_KEY);
   pump();
 }
@@ -205,6 +278,7 @@ function backToLobby() {
 // What each device gets: everything except other people's cards, the deck order and join tokens.
 function viewFor(seat) {
   const v = JSON.parse(JSON.stringify(S));
+  v.turnLeft = S.turnEnds ? Math.max(0, S.turnEnds - Date.now()) : 0;
   v.deck = v.deck.map(() => null);
   v.hands = v.hands.map((h, k) => (k === seat ? h : h.map(() => null)));
   v.players.forEach((p) => { delete p.token; });
@@ -215,7 +289,7 @@ function broadcast() {
   if (S) NET.net.broadcast((seat) => ({ t: 'state', seat, S: viewFor(seat), code: NET.code }));
   else if (NET.lobby) {
     const l = NET.lobby.map(({ name, host, userId, peerId, cam, mic }) => ({ name, host, userId, peerId, cam, mic }));
-    NET.net.broadcast((seat) => ({ t: 'lobby', seat, lobby: l, target: NET.target, code: NET.code }));
+    NET.net.broadcast((seat) => ({ t: 'lobby', seat, lobby: l, target: NET.target, turnTime: NET.turnTime, code: NET.code }));
   }
 }
 
@@ -262,12 +336,13 @@ function clientOnMessage(msg) {
       NET.seat = msg.seat; NET.code = msg.code; NET.lobby = null;
       const turnMoved = !S || S.turn !== msg.S.turn || S.phase !== msg.S.phase || S.handNo !== msg.S.handNo;
       S = msg.S;
+      turnUntil = S.turnLeft ? Date.now() + S.turnLeft : 0;
       if (turnMoved) { sel = { card: null, items: [] }; hintMsg = ''; }
       sel.items = sel.items.filter((id) => S.table.some((t) => t.id === id));
       if (sel.card && !S.hands[NET.seat].some((c) => c && c.id === sel.card)) sel.card = null;
       render(); turnDing(); maybeReport(); break;
     }
-    case 'lobby': NET.seat = msg.seat; NET.code = msg.code; NET.lobby = msg.lobby; NET.target = msg.target; S = null; render(); break;
+    case 'lobby': NET.seat = msg.seat; NET.code = msg.code; NET.lobby = msg.lobby; NET.target = msg.target; NET.turnTime = msg.turnTime ?? 0; S = null; render(); break;
     case 'error': toast(msg.error);
       if (msg.fatal) { leaveOnline(); NET.msg = msg.error; ui = 'online'; render(); }
       break;
@@ -284,6 +359,7 @@ function leaveOnline(quiet) {
   try { NET.peer?.destroy(); } catch (e) { /* */ }
   const was = NET.mode;
   Object.assign(NET, { mode: 'offline', seat: 0, code: '', peer: null, net: null, lobby: null, lost: false });
+  turnUntil = 0; turnClock.reset();
   if (quiet) return;
   if (was === 'host') localStorage.removeItem(ONLINE_KEY);
   setURL({});
@@ -542,6 +618,7 @@ function render() {
   renderTable();
   renderModal();
   renderMedia();
+  renderHostTools();
 }
 
 function renderTop() {
@@ -716,6 +793,7 @@ function lobbyHTML() {
     <div style="margin:14px 0">${rows}</div>
     ${NET.media ? `<div class="row"><button class="btn ${NET.media.mic ? 'go' : 'gray'} small" data-a="mic">${NET.media.mic ? '🎤 Mic is on' : '🔇 Turn on mic'}</button><button class="btn ${NET.media.cam ? 'go' : 'gray'} small" data-a="cam">${NET.media.cam ? '📷 Camera is on' : '📷 Turn on camera'}</button></div>` : ''}
     ${L.length === 4 ? '<p class="soft" style="font-size:15px">👥 4 players: Team 1 and Team 2. Partners sit across from each other and share cards and score.</p>' : ''}
+    ${turnTimeHTML(host)}
     ${host ? `<div class="step"><span>🎯 Points to win</span>${targetSeg(NET.target, 'onlineTarget')}</div>
       <div class="row"><button class="btn go" data-a="startOnline" ${L.length < 2 ? 'disabled' : ''}>▶️ Start!</button></div>
       ${L.length < 2 ? '<p class="soft">⏳ Waiting for someone to join…</p>' : ''}`
@@ -831,6 +909,11 @@ async function act(a, v) {
       return;
     }
     case 'onlineTarget': NET.target = n; pump(); return;
+    case 'turnTime':
+      if (NET.mode !== 'host' || !okTurnTime(n)) return;
+      NET.turnTime = n; setup.turnTime = n;
+      try { localStorage.setItem(SETUP_KEY, JSON.stringify(setup)); } catch (e) { /* */ }
+      pump(); return;
     case 'startOnline': startOnline(); return;
     case 'lobbyAgain': lastReport = ''; backToLobby(); return;
     case 'showSignIn': form.showSignIn = true; form.signName = form.signName || form.name; render(); return;

@@ -23,6 +23,9 @@ The classic fishing card game (Cassino) for 2–4 players, made for kids on iPad
 - Each hand: most cards 3, most spades 1, Big Casino 10♦ 2, Little Casino 2♠ 1, each ace 1. A tie for most cards or spades scores nothing.
 - The first to reach the target wins. If the top scores tie, play another hand.
 
+## Host tools (online)
+So nobody gets stuck, the host picks a **⏱️ time for each turn** in the lobby (1, 2 or 5 min, or none; 2 min to start). Everyone sees the countdown. When a person's time runs out, the computer makes that move for them, and they play their next turn as normal. The host's **👥** button lists the players and can **✖ take out** someone who is stuck: the computer plays their seat until they join again with the code. Someone whose connection drops is played by the computer the same way. The shared code is `pinochle/js/hosttools.js`.
+
 ## Files
 
 | File | What it does |

@@ -7,6 +7,8 @@ import { account, signIn, signOut, verify, supabaseClient as sb } from '../pinoc
 import { avatarHTML, wantAvatars, onAvatars, openAvatarBuilder } from '../pinochle/js/avatar.js';
 // Camera and microphone: Pinochle's peer-to-peer Media class (each person calls every other person).
 import { Media } from '../pinochle/js/media.js';
+// Host tools: a turn time limit and the 👥 players panel (shared by the online games).
+import { HostTools, TurnClock, TURN_TIMES, TURN_DEFAULT, okTurnTime } from '../pinochle/js/hosttools.js';
 
 const C = window.CTF;
 const KEY = 'captureFlag.v1', NAME_KEY = 'captureFlag.name', OPTS_KEY = 'captureFlag.opts';
@@ -113,6 +115,7 @@ function doAct(seat, a) {
 function changed() {
   if (!G) return;
   save();
+  updateClocks();
   if (G.role === 'host') broadcast();
   render();
   schedule();
@@ -228,7 +231,7 @@ function pieceTile(r, color, extra = '') {
 }
 
 // ------------------------------------------------------------------ main render
-function render() { renderMain(); renderMedia(); }
+function render() { renderMain(); renderMedia(); renderHostTools(); }
 function renderMain() {
   renderModal();
   const v = view();
@@ -550,6 +553,7 @@ const MODALS = {
     if (L.mode === 'team') h += `<p class="tip">Partners play on different boards: Red team = seats 1 &amp; 4, Blue team = seats 2 &amp; 3.</p>`;
     h += '<div class="seats">' + L.seats.map((_, s) => seatBox(s)).join('') + '</div>';
     h += `<p class="soft">${L.size === 'quick' ? '⚡ Quick 8×8' : '🏰 Classic 10×10'} · computer: ${L.level === 'easy' ? '🟢 Easy' : '🔴 Smart'}</p>`;
+    h += turnTimeHTML(host);
     if (NET.media) h += `<div class="row"><button class="btn ${NET.media.mic ? 'go' : 'gray'} small" data-a="mic">${NET.media.mic ? '🎤 Mic is on' : '🔇 Turn on mic'}</button><button class="btn ${NET.media.cam ? 'go' : 'gray'} small" data-a="cam">${NET.media.cam ? '📷 Camera is on' : '📷 Turn on camera'}</button></div>`;
     const full = L.seats.every((p) => p.kind !== 'open');
     if (host) h += `<div class="row"><button class="btn go" data-a="go" ${full ? '' : 'disabled'}>▶️ Start</button><button class="btn gray" data-a="leave">🚪 Close room</button></div>${full ? '' : '<p class="soft">Fill every seat with a person or a 🤖 computer.</p>'}`;
@@ -585,7 +589,7 @@ const MODALS = {
     h += '<button class="btn" data-a="close">↩️ Back to the game</button>';
     h += '<button class="btn gray" data-a="help">❓ How to play</button>';
     h += '<button class="btn gray" data-a="stats">📊 Stats</button>';
-    if (host && G.st.seats.some((p) => p.away)) h += '<button class="btn gray" data-a="takeover">🤖 Computer plays for away players</button>';
+    if (host && G.st.seats.some((p) => p.away && !p.sub)) h += '<button class="btn gray" data-a="takeover">🤖 Computer plays for away players</button>';
     if (playing) h += '<button class="btn red" data-a="quit">🏳️ Give up</button>';
     h += `<button class="btn go" data-a="${G && G.role !== 'local' ? 'leave' : 'menuAsk'}">${G && G.role !== 'local' ? '🚪 Leave online game' : '☰ Main menu'}</button>`;
     return h + '</div>';
@@ -637,8 +641,14 @@ function action(a, d) {
       if (G.role === 'host') { backToLobby(); break; }
       { const s = G.st; lastReport = ''; newGame(s.seats.map((p, k) => (G.local.includes(k) ? meSeat() : { name: p.name, kind: p.kind, level: p.level })), s.mode, s.size, { local: G.local, me: G.local[0] }); }
       break;
-    case 'takeover': for (const p of G.st.seats) if (p.away) { p.kind = 'bot'; p.away = false; p.name += ' 🤖'; p.userId = null; p.peerId = null; } ui = null; changed(); break;
+    case 'takeover': for (const p of G.st.seats) if (p.away && !p.sub) { p.kind = 'bot'; p.away = false; p.name += ' 🤖'; p.userId = null; p.peerId = null; } ui = null; changed(); break;
     case 'host': hostGame(); break;
+    case 'turnTime': {
+      const n = Number(d.v);
+      if (NET.mode !== 'host' || !NET.lobby || !okTurnTime(n)) break;
+      NET.lobby.turnTime = n; try { localStorage.setItem(TURN_KEY, String(n)); } catch (e) { /* */ }
+      broadcast(); render(); break;
+    }
     case 'join': joinGame(); break;
     case 'leave': leaveOnline(); break;
     case 'sit': sit(Number(d.s)); break;
@@ -666,6 +676,97 @@ $('helpBtn').onclick = () => { uiBack = ui; ui = 'help'; render(); };
 $('menuBtn').onclick = () => { ui = G ? 'gameMenu' : 'menu'; render(); };
 window.addEventListener('resize', () => render());
 
+
+// ------------------------------------------------------------------ host tools, so nobody gets stuck
+// The host picks a turn time limit in the lobby (2 minutes to start). When a person's time runs out the
+// computer makes that one move for them. Hiding the army gets 3 times as long; then the computer hides it.
+// From 👥 the host can take a player out: the computer plays their seat until they come back with the code.
+// A player whose connection drops is played by the computer the same way, so nobody waits for them.
+const TURN_KEY = 'captureFlag.turnTime';
+function savedTurnTime() { const v = localStorage.getItem(TURN_KEY); return v != null && okTurnTime(Number(v)) ? Number(v) : TURN_DEFAULT; }
+const SETUP_TIMES = 3;
+let clockEnds = { setup: 0, boards: [0, 0] };   // this device's clock times when things run out
+const humanTurn = (s, b) => { const B = s.boards[b]; return B && !B.stuck && s.seats[C.seatAt(b, B.turn)].kind === 'human'; };
+const boardClocks = [0, 1].map((b) => new TurnClock({
+  key: () => { const s = st(); return G?.role === 'host' && G.turnTime && s.phase === 'play' && humanTurn(s, b) ? `${s.id}|${b}|${s.boards[b].ply}` : ''; },
+  seconds: () => G?.turnTime || 0,
+  onTimeUp: () => {
+    const s = st(); if (!s || s.phase !== 'play' || !humanTurn(s, b)) return;
+    const seat = C.seatAt(b, s.boards[b].turn);
+    const a = C.chooseAction(C.viewFor(s, seat), seat, 'smart');
+    if (a) { toast(`⏱️ Time’s up! The computer moved for ${s.seats[seat].name}.`); doAct(seat, a); }
+  },
+}));
+const setupClock = new TurnClock({
+  key: () => { const s = st(); return G?.role === 'host' && G.turnTime && s.phase === 'setup' && s.seats.some((q) => q.kind === 'human' && !q.ready) ? `${s.id}|setup` : ''; },
+  seconds: () => (G?.turnTime || 0) * SETUP_TIMES,
+  onTimeUp: () => {
+    const s = st(); if (!s || s.phase !== 'setup') return;
+    s.seats.forEach((q, k) => { if (q.kind === 'human' && !q.ready && G?.st === s) doAct(k, { type: 'setup', layout: k === G.me && G.draft[k] ? G.draft[k].map((d) => d.r) : C.smartLayout(s.size) }); });
+    toast('⏱️ Time’s up! Armies are hidden. Let’s play!');
+  },
+});
+function updateClocks() {
+  if (G?.role !== 'host') return;
+  clockEnds = { setup: setupClock.update(), boards: boardClocks.map((c) => c.update()) };
+}
+const left = (t) => (t ? Math.max(0, t - Date.now()) : 0);
+const tools = new HostTools({
+  before: $('menuBtn'),
+  code: () => NET.code,
+  rows: toolRows,
+  kickText: () => (G ? 'The computer plays for them until they come back with the code.' : 'They leave the room.'),
+  onKick: kick,
+});
+function toolRows() {
+  if (G && G.role === 'host') {
+    return G.st.seats.map((p, k) => [p, k]).filter(([p, k]) => k !== G.me && (p.kind === 'human' || p.sub)).map(([p, k]) => {
+      const b = C.boardOf(G.st, k), B = G.st.boards[b];
+      const turn = G.st.phase === 'play' && C.seatAt(b, B.turn) === k;
+      return { seat: k, name: p.name, avatar: avatarHTML(p.userId, '🙂'), canKick: !p.sub,
+        status: p.sub ? '🤖 the computer plays for them until they come back' : G.st.phase === 'setup' && !p.ready ? '🫣 hiding their army' : turn ? '👉 their turn' : '🙂 here' };
+    });
+  }
+  if (NET.mode === 'host' && NET.lobby) {
+    return NET.lobby.seats.map((p, k) => [p, k]).filter(([p, k]) => k !== NET.mySeat && p.kind === 'human').map(([p, k]) => ({ seat: k, name: p.name, avatar: avatarHTML(p.userId, '🙂'), status: 'in the room', canKick: true }));
+  }
+  return [];
+}
+function kick(k) {
+  if (NET.mode !== 'host') return;
+  const bye = { t: 'error', fatal: true, error: 'The host took you out of this game. You can join again with the code.' };
+  if (G && G.role === 'host') {
+    const p = G.st.seats[k]; if (!p || k === G.me || p.kind !== 'human') return;
+    NET.net.kick(k, bye);
+    subIn(p);
+    toast(`🤖 ${p.name} is out. The computer plays for them.`);
+    changed(); return;
+  }
+  const L = NET.lobby; if (!L?.seats[k] || k === NET.mySeat || L.seats[k].kind !== 'human') return;
+  NET.net.kick(k, bye);
+  L.seats[k] = { name: '', kind: 'open' };
+  broadcast(); render();
+}
+// The computer sits in for a person (they keep their name and get the seat back when they rejoin).
+function subIn(p) { Object.assign(p, { kind: 'bot', sub: true, away: true, level: p.level || 'smart', peerId: null, cam: false, mic: false }); }
+function renderHostTools() {
+  const host = NET.mode === 'host';
+  tools.show(host && (!!NET.lobby || !!G));
+  tools.refresh();
+  const v = G && NET.mode !== 'off' ? view() : null;
+  if (!v || ui === 'lobby') { tools.clock(0); return; }
+  if (v.phase === 'setup') { tools.clock(v.seats[G.me].ready ? 0 : clockEnds.setup, 'Hide your army'); return; }
+  if (v.phase !== 'play') { tools.clock(0); return; }
+  const b = C.boardOf(v, G.me), B = v.boards[b], who = C.seatAt(b, B.turn);
+  tools.clock(clockEnds.boards[b], who === G.me ? 'Your turn' : nameOf(v, who));
+}
+function turnTimeHTML(host) {
+  const cur = NET.lobby?.turnTime ?? TURN_DEFAULT;
+  if (!host) return `<p class="soft">⏱️ Time for each turn: ${(TURN_TIMES.find((o) => o[0] === cur) || [, '?'])[1]}</p>`;
+  return `<div class="opt"><span class="ol">⏱️ Each turn</span>${TURN_TIMES.map(([v, t]) => `<button class="chip${cur === v ? ' on' : ''}" data-a="turnTime" data-v="${v}">${t}</button>`).join('')}</div>
+    <p class="soft" style="font-size:14px">When time runs out, the computer makes that move. 👥 lets you take out someone who’s stuck.</p>`;
+}
+
 // ------------------------------------------------------------------ online play
 function myName() { return (account.user?.name || form.name || '').trim().slice(0, 14) || 'Player'; }
 
@@ -677,7 +778,7 @@ async function hostGame() {
     const peer = await createPeer(hostPeerId(code));
     NET.mode = 'host'; NET.peer = peer; NET.code = code; NET.mySeat = 0;
     const team = opts.players === 4;
-    NET.lobby = { mode: team ? 'team' : 'duel', size: opts.size, level: opts.level, seats: Array.from({ length: team ? 4 : 2 }, (_, i) => (i === 0 ? { name: myName(), kind: 'human', userId: account.user?.id || null, peerId: peer.id } : { name: '', kind: 'open' })) };
+    NET.lobby = { mode: team ? 'team' : 'duel', size: opts.size, level: opts.level, turnTime: savedTurnTime(), seats: Array.from({ length: team ? 4 : 2 }, (_, i) => (i === 0 ? { name: myName(), kind: 'human', userId: account.user?.id || null, peerId: peer.id } : { name: '', kind: 'open' })) };
     NET.net = new NetHost(peer, code, { onJoin: hostOnJoin, onMessage: hostOnMessage, onLeave: hostOnLeave });
     setupMedia(peer);
     clearTimers(); G = null;
@@ -693,6 +794,7 @@ function hostOnJoin(conn, msg) {
     const k = G.st.seats.findIndex((p) => p.away && (uid ? p.userId === uid : p.name === name));
     if (k < 0) return { error: 'That game has already started.' };
     Object.assign(G.st.seats[k], { away: false, peerId: conn.peer, cam: false, mic: false });
+    if (G.st.seats[k].sub) { G.st.seats[k].kind = 'human'; G.st.seats[k].sub = false; }
     setTimeout(() => { toast(name + ' is back!'); changed(); }, 50);
     return { seat: k };
   }
@@ -723,7 +825,7 @@ function hostOnMessage(seat, msg) {
 function hostOnLeave(seat) {
   if (G && G.role === 'host') {
     const p = G.st.seats[seat];
-    if (p && p.kind === 'human') { p.away = true; p.cam = p.mic = false; toast(p.name + ' left. ☰ Menu lets a computer take over.', 3500); changed(); }
+    if (p && p.kind === 'human') { subIn(p); toast(p.name + ' left. The computer plays for them until they come back.', 3500); changed(); }
   } else if (NET.lobby && NET.lobby.seats[seat]) {
     toast(NET.lobby.seats[seat].name + ' left.');
     NET.lobby.seats[seat] = { name: '', kind: 'open' };
@@ -732,7 +834,7 @@ function hostOnLeave(seat) {
 }
 function broadcast() {
   if (NET.mode !== 'host' || !NET.net) return;
-  if (G) NET.net.broadcast((seat) => ({ t: 'state', seat, v: C.viewFor(G.st, seat), code: NET.code }));
+  if (G) { const clocks = { setup: left(clockEnds.setup), boards: clockEnds.boards.map(left) }; NET.net.broadcast((seat) => ({ t: 'state', seat, v: C.viewFor(G.st, seat), code: NET.code, clocks })); }
   else NET.net.broadcast((seat) => ({ t: 'lobby', seat, lobby: NET.lobby, code: NET.code }));
 }
 function sit(to) {
@@ -752,13 +854,16 @@ function hostStart() {
   if (!L.seats.every((p) => p.kind !== 'open')) return;
   clearTimers();
   const s = C.newMatch({ mode: L.mode, size: L.size, seats: L.seats.map((p) => ({ name: p.name, kind: p.kind, level: L.level, userId: p.userId || null, peerId: p.peerId || null, cam: !!p.cam, mic: !!p.mic })) });
-  G = { role: 'host', st: s, me: NET.mySeat, local: [NET.mySeat], draft: { [NET.mySeat]: draftFrom(C.smartLayout(s.size)) }, sel: null, pick: null, timers: [0, 0], shown: new Set() };
+  for (const c of [setupClock, ...boardClocks]) c.reset();
+  G = { role: 'host', turnTime: L.turnTime || 0, st: s, me: NET.mySeat, local: [NET.mySeat], draft: { [NET.mySeat]: draftFrom(C.smartLayout(s.size)) }, sel: null, pick: null, timers: [0, 0], shown: new Set() };
   ui = null;
   changed();
 }
 function backToLobby() {
   clearTimers();
   // Keep everyone in their seats; people who left become open seats.
+  for (const c of [setupClock, ...boardClocks]) c.reset();
+  clockEnds = { setup: 0, boards: [0, 0] };
   NET.lobby.seats = G.st.seats.map((p) => (p.away ? { name: '', kind: 'open' } : { name: p.name.replace(/ 🤖$/, ''), kind: p.kind, level: p.level, userId: p.userId || null, peerId: p.peerId || null, cam: !!p.cam, mic: !!p.mic }));
   lastReport = '';
   G = null; ui = 'lobby';
@@ -786,6 +891,7 @@ function clientOnMessage(msg) {
   if (msg.t === 'lobby') { NET.mySeat = msg.seat; NET.lobby = msg.lobby; if (G) { G = null; } ui = 'lobby'; render(); return; }
   if (msg.t === 'state') {
     NET.mySeat = msg.seat;
+    { const c = msg.clocks || {}, at = (ms) => (ms ? Date.now() + ms : 0); clockEnds = { setup: at(c.setup), boards: (c.boards || [0, 0]).map(at) }; }
     if (!G || G.role !== 'client' || G.view.boards.length !== msg.v.boards.length) {
       G = { role: 'client', view: msg.v, me: msg.seat, local: [msg.seat], draft: { [msg.seat]: draftFrom(C.smartLayout(msg.v.size)) }, sel: null, pick: null, timers: [0, 0], shown: new Set() };
       if (msg.v.phase === 'play') markShown();
@@ -807,6 +913,8 @@ function endOnline() {
   clearTimers();
   if (NET.media) { NET.media.stopAll(); NET.media = null; }
   NET.mode = 'off'; NET.net = null; NET.peer = null; NET.code = ''; NET.lobby = null;
+  for (const c of [setupClock, ...boardClocks]) c.reset();
+  clockEnds = { setup: 0, boards: [0, 0] };
   G = null; ui = 'menu'; render();
 }
 
@@ -1015,3 +1123,4 @@ addEventListener('pagehide', () => { try { NET.net?.close(); } catch (e) { /* */
   else render();
 }
 verify().then(() => { render(); flushPending(); }).catch(() => {});
+window.__ctf = { get G() { return G; }, NET };   // for tests

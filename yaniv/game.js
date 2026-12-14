@@ -7,6 +7,8 @@ import { account, signIn, signOut, verify, supabaseClient as sb } from '../pinoc
 import { avatarHTML, wantAvatars, onAvatars, openAvatarBuilder } from '../pinochle/js/avatar.js';
 // Camera and microphone: Pinochle's peer-to-peer Media class (each person calls every other person).
 import { Media } from '../pinochle/js/media.js';
+// Host tools: a turn time limit and the 👥 players panel (shared by the online games).
+import { HostTools, TurnClock, TURN_TIMES, TURN_DEFAULT, okTurnTime } from '../pinochle/js/hosttools.js';
 
 const KEY = 'yaniv.v1', ONLINE_KEY = 'yaniv.online.v1', SETUP_KEY = 'yaniv.setup';
 const DONE_KEY = 'yaniv.reported', PENDING_KEY = 'yaniv.pendingReports';
@@ -40,6 +42,80 @@ const myToken = localStorage.getItem(TOKEN_KEY);
 const NET = { mode: 'offline', seat: 0, code: '', peer: null, net: null, lobby: null, opts: { ...DEFAULTS }, msg: '', busy: false, lost: false };
 const online = () => NET.mode !== 'offline';
 
+/* ───────── host tools, so nobody gets stuck ───────── */
+// The host picks a turn time limit in the lobby (2 minutes to start). When a person's turn runs out, the
+// computer makes their move for them, and they play their next turn as normal. From 👥 the host can take a stuck
+// player out: the computer plays their seat until they come back with the code.
+NET.turnTime = okTurnTime(setup.turnTime) ? setup.turnTime : TURN_DEFAULT;
+let moves = 0;        // host: counts moves, so every move restarts the clock
+let turnUntil = 0;    // this device's clock time when the current turn runs out (0 = no clock)
+const turnClock = new TurnClock({
+  key: () => (NET.mode === 'host' && S && S.phase === 'play' && S.turnTime && !S.players[S.cur].ai ? `${S.id}|${S.cur}|${moves}` : ''),
+  seconds: () => S?.turnTime || 0,
+  onTimeUp: turnTimeUp,
+});
+function turnTimeUp() {
+  if (NET.mode !== 'host' || !S || S.phase !== 'play') return;
+  const k = S.cur, p = S.players[k];
+  if (p.ai) return;
+  for (let i = 0; i < 200 && S.phase === 'play' && S.cur === k; i++) {   // finish their turn
+    const m = YV.chooseMove(S, k, 'medium');
+    const err = m ? YV.apply(S, k, m) : 'no move';
+    if (err) { console.warn('timed-out move failed', err, m); break; }
+  }
+  moves++;
+  YVlog(`⏱️ Time’s up! The computer played for ${p.name}.`);
+  pump();
+}
+const tools = new HostTools({
+  before: $('menuBtn'),
+  code: () => NET.code,
+  rows: toolRows,
+  kickText: () => (S ? 'The computer plays their cards from now on.' : 'They leave the room.'),
+  onKick: kick,
+  onAction: (id, seat) => act(id, seat),
+});
+function toolRows() {
+  if (S) {
+    return S.players.map((p, k) => [p, k]).filter(([p, k]) => k !== NET.seat && (!p.ai || p.sub)).map(([p, k]) => ({
+      seat: k, name: p.name, avatar: avatarHTML(p.userId, p.av || '🙂'),
+      status: p.sub ? '🤖 the computer plays for them until they come back' : p.away ? '💤 away' : S.phase === 'play' && S.cur === k ? '👉 their turn' : '🙂 here',
+      canKick: !p.sub,
+      actions: p.away && !p.ai ? [{ id: 'takeover', label: '🤖 Computer plays' }] : [],
+    }));
+  }
+  return (NET.lobby || []).map((x, i) => [x, i]).filter(([x]) => !x.host).map(([x, i]) => ({ seat: i, name: x.name, avatar: avatarHTML(x.userId, '🙂'), status: 'in the room', canKick: true }));
+}
+// The host takes someone out: in the lobby they just leave; in a game the computer takes their seat.
+function kick(k) {
+  if (NET.mode !== 'host' || k === NET.seat) return;
+  const bye = { t: 'error', fatal: true, error: 'The host took you out of this game. You can join again with the code.' };
+  if (!S) {
+    const L = NET.lobby; if (!L?.[k] || L[k].host) return;
+    NET.net.kick(k, bye);
+    L.splice(k, 1); shiftConns(k + 1, -1);
+    if (NET.seat > k) NET.seat--;
+    pump(); return;
+  }
+  const p = S.players[k]; if (!p || (p.ai && !p.sub)) return;
+  NET.net.kick(k, bye);
+  Object.assign(p, { away: true, peerId: null, cam: false, mic: false, ai: true, sub: true, level: 'medium' });
+  YVlog(`🤖 ${p.name} is out. The computer plays for them until they come back.`);
+  pump();
+}
+function renderHostTools() {
+  tools.show(NET.mode === 'host' && !!(S || NET.lobby));
+  tools.refresh();
+  const on = online() && S && S.phase === 'play' && turnUntil && !S.players[S.cur].ai;
+  tools.clock(on ? turnUntil : 0, on ? (S.cur === mySeat() ? 'Your turn' : S.players[S.cur].name) : '');
+}
+function turnTimeHTML(host) {
+  const label = (TURN_TIMES.find((o) => o[0] === NET.turnTime) || [, '?'])[1];
+  if (!host) return `<p class="soft" style="font-size:15px">⏱️ Time for each turn: ${label}</p>`;
+  return `<div class="opt"><span class="ol">⏱️ Time for each turn</span>${TURN_TIMES.map(([v, t]) => `<button class="chip ${NET.turnTime === v ? 'on' : ''}" data-a="turnTime" data-v="${v}">${t}</button>`).join('')}</div>
+    <p class="soft" style="font-size:14px">When time runs out, the computer plays that turn. 👥 lets you take out someone who’s stuck.</p>`;
+}
+
 function save() {
   try {
     if (!S) return;
@@ -66,6 +142,7 @@ const canNext = () => NET.mode !== 'client';
 /* ───────── running the game ───────── */
 function pump() {
   clearTimeout(timer);
+  if (NET.mode === 'host' && S) { S.turnEnds = turnClock.update(); turnUntil = S.turnEnds; }
   if (S && S.phase === 'play' && NET.mode !== 'client' && computerPlays(S.cur)) {
     const wait = Math.max(BOT_DELAY, shoutUntil - Date.now());
     timer = setTimeout(() => {
@@ -87,7 +164,7 @@ function applyAction(seat, a) {
   if (!S) return 'No game.';
   if (a?.t === 'next' && NET.mode === 'host' && seat !== mySeat()) return 'The host starts the next round.';
   const err = YV.apply(S, seat, a);
-  if (!err) pump();
+  if (!err) { moves++; pump(); }
   return err;
 }
 function doAction(a) {
@@ -191,6 +268,7 @@ function startOnline() {
     Object.assign(p, { token: x.token, peerId: x.peerId, host: x.host, away: false, cam: x.cam, mic: x.mic, av: PEOPLE_AV[k % PEOPLE_AV.length] });
   });
   S.online = { code: NET.code, hostSeat: L.findIndex((x) => x.host) };
+  S.turnTime = NET.turnTime; turnClock.reset();
   NET.seat = S.online.hostSeat;
   NET.lobby = null; sel = []; hintMove = null;
   pump();
@@ -205,6 +283,7 @@ function backToLobby() {
   }
   NET.seat = NET.lobby.findIndex((x) => x.host);
   NET.opts = { ...S.opts };
+  NET.turnTime = S.turnTime ?? NET.turnTime;
   S = null; ui = null; localStorage.removeItem(ONLINE_KEY);
   pump();
 }
@@ -212,6 +291,7 @@ function backToLobby() {
 // What each device gets: everything except other people's cards, the deck order and join tokens.
 function viewFor(seat) {
   const v = JSON.parse(JSON.stringify(S));
+  v.turnLeft = S.turnEnds ? Math.max(0, S.turnEnds - Date.now()) : 0;
   v.deck = Array(S.deck.length).fill(-1);
   v.players.forEach((p, k) => { if (k !== seat) p.hand = Array(p.hand.length).fill(-1); delete p.token; });
   return v;
@@ -220,7 +300,7 @@ function lobbyView() { return NET.lobby.map(({ name, host, peerId, userId, cam, 
 function broadcast() {
   if (NET.mode !== 'host' || !NET.net) return;
   if (S) NET.net.broadcast((seat) => ({ t: 'state', seat, S: viewFor(seat), code: NET.code }));
-  else if (NET.lobby) { const l = lobbyView(); NET.net.broadcast((seat) => ({ t: 'lobby', seat, lobby: l, opts: NET.opts, code: NET.code })); }
+  else if (NET.lobby) { const l = lobbyView(); NET.net.broadcast((seat) => ({ t: 'lobby', seat, lobby: l, opts: NET.opts, turnTime: NET.turnTime, code: NET.code })); }
 }
 
 /* ───────── online: joining someone's game ───────── */
@@ -267,6 +347,7 @@ function clientOnMessage(msg) {
       NET.seat = msg.seat; NET.code = msg.code; NET.lobby = null;
       if (ui === 'menu' || ui === 'online') ui = null;
       S = msg.S;
+      turnUntil = S.turnLeft ? Date.now() + S.turnLeft : 0;
       sel = sel.filter((c) => S.players[NET.seat]?.hand.includes(c));
       if (!myTurn()) hintMove = null;
       render();
@@ -274,7 +355,7 @@ function clientOnMessage(msg) {
       maybeReport();
       break;
     }
-    case 'lobby': if (ui === 'menu' || ui === 'online') ui = null; NET.seat = msg.seat; NET.code = msg.code; NET.lobby = msg.lobby; NET.opts = msg.opts || { ...DEFAULTS }; S = null; render(); break;
+    case 'lobby': if (ui === 'menu' || ui === 'online') ui = null; NET.seat = msg.seat; NET.code = msg.code; NET.lobby = msg.lobby; NET.opts = msg.opts || { ...DEFAULTS }; NET.turnTime = msg.turnTime ?? 0; S = null; render(); break;
     case 'error': toast(msg.error);
       if (msg.fatal) { leaveOnline(); NET.msg = msg.error; ui = 'online'; render(); }
       break;
@@ -292,6 +373,7 @@ function leaveOnline(quiet) {
   try { NET.peer?.destroy(); } catch (e) { /* */ }
   const was = NET.mode;
   Object.assign(NET, { mode: 'offline', seat: 0, code: '', peer: null, net: null, lobby: null, lost: false });
+  turnUntil = 0; turnClock.reset();
   if (quiet) return;
   if (was === 'host') localStorage.removeItem(ONLINE_KEY);
   setURL({});
@@ -574,7 +656,7 @@ function sizeCards() {
   document.documentElement.style.setProperty('--cw', cw + 'px');
 }
 
-function render() { renderMain(); renderMedia(); }
+function render() { renderMain(); renderMedia(); renderHostTools(); }
 function renderMain() {
   renderHeader();
   if (!S) {
@@ -800,6 +882,7 @@ function lobbyHTML() {
     <p>Others open <b>James Games → Yaniv → 🌐 Play online</b> and type this code, or open the link.</p>
     <div class="row" style="margin-top:4px"><button class="btn gray small" data-a="share">📤 Share link</button></div>
     <div style="margin:14px 0">${rows}</div>${media}
+    ${turnTimeHTML(host)}
     ${L.length < MAX_PLAYERS ? `<p class="soft">Room for ${MAX_PLAYERS - L.length} more.</p>` : '<p class="soft">The room is full.</p>'}
     ${host ? `<div class="row"><button class="btn gray" data-a="askLeave">🚪 Leave</button><button class="btn go" data-a="startOnline" ${L.length < 2 ? 'disabled' : ''}>▶️ Start!</button></div>${L.length < 2 ? '<p class="soft">You need at least 2 people.</p>' : ''}`
       : '<p class="soft">⏳ Waiting for the host to start…</p><div class="row"><button class="btn gray small" data-a="askLeave">🚪 Leave</button></div>'}
@@ -877,6 +960,11 @@ async function act(a, v) {
       S = YV.newGame(cfg, S.opts); S.players.forEach((p, k) => { p.av = avs[k]; });
       sel = []; hintMove = null; ui = null; lastReport = ''; pump(); return;
     }
+    case 'turnTime':
+      if (NET.mode !== 'host' || !okTurnTime(n)) return;
+      NET.turnTime = n; setup.turnTime = n;
+      try { localStorage.setItem(SETUP_KEY, JSON.stringify(setup)); } catch (e) { /* */ }
+      pump(); return;
     case 'takeover': {
       if (NET.mode !== 'host' || !S) return;
       const p = S.players[n];
