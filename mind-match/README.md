@@ -2,12 +2,13 @@
 
 A think-alike picture game for 2–8 players, played online. Each person uses their own device.
 
-- **Cards:** everyone gets the same 54 picture cards. Each game deals them at random from a bank of 289 real photos (animals, food, things, vehicles, places), so no two games use the same deck.
+- **Cards:** everyone gets the same 54 picture cards. Each game deals them at random from a bank of 453 real photos (people and faces, crowds, rooms, towns, landscapes, weather, activities, plus some animals, food and things), so no two games use the same deck.
 - **A round:** a word appears (Summer, Scary, Grandma, …, about 200 built in). Everyone secretly taps the 3 or 5 pictures that fit it best, best one first, and taps ✅ **Lock in**. When everyone is in, all the picks are shown.
 - **👥 Teams mode:** teams of 2. Your team scores 1 point for each picture you and your partner both picked. Needs an even number of players (4, 6 or 8). The host taps a player's team to move them, or taps 🔀 to mix the teams up.
 - **🙋 Everyone mode:** no teams, so any number can play. You score 1 point for each picture you share with each other player.
+- **🤝 Duo mode:** exactly 2 players on one team, with no opponents. Scored like a team, over 5–12 rounds. The end screen shows your score out of the most possible and whether you beat your best. Each device keeps the best score for each pair of players and each set of rules (picks, bonus, rounds), so you only race scores from games played the same way. Duo games are practice, so they don't count as wins or losses in the stats.
 - **🎯 Same spot bonus** (host's choice): one more point for each match in the same spot.
-- **🏁 The end** (host's choice): first to a score (10–50) or the best score after 5–12 rounds. Ties share the win.
+- **🏁 The end** (host's choice): first to a score (10–50) or the best score after 5–12 rounds. Ties share the win. Duo always plays a set number of rounds.
 - **Host tools:** ✏️ type your own word or 🎲 roll a new one (everyone picks again), and ⏭️ show the picks without waiting for someone who is still picking. Players who leave are skipped until they come back.
 - **Kid help:** press and hold any picture to see it big. Picks show numbered in a tray, and tapping one takes it back.
 
@@ -30,7 +31,7 @@ To test online play without the public PeerJS server, run a local one and add `?
 
 ## The photos
 
-The photos come from Google's [Open Images](https://storage.googleapis.com/openimages/web/index.html) dataset. They were picked from images where one big, clear object fills most of the frame and no people are shown, then hand-checked, cropped around the object and resized. Every photo is a Flickr photo under [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/), and `credits.html` credits each photographer. That page is required by the license, so keep it.
+The photos come from Google's [Open Images](https://storage.googleapis.com/openimages/web/index.html) dataset. Most are open-ended scenes that can mean many things: faces and feelings, families and friends, crowds, rooms, towns and markets, landscapes, weather, sports and celebrations, picked from Open Images' human-checked labels. The rest are single clear things (friendly animals, food, objects, vehicles). Scary or creepy pictures (snakes, spiders, screaming faces, clowns and so on) were left out on purpose. All were hand-checked, cropped (around faces when there are any) and resized. Every photo is a Flickr photo under [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/), and `credits.html` credits each photographer. That page is required by the license, so keep it.
 
 To add a photo: put a 300×400 JPEG in `pics/` and add an entry to `cards.js` with its credit, then add it to `credits.html`. Only use photos whose license allows it.
 
