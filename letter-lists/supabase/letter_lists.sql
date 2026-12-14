@@ -8,6 +8,7 @@
 create table if not exists public.letter_lists_games (
   id text primary key,
   online boolean not null default false,  -- false = against computers on one device
+  -- mode (added below): 'classic' = Regular, 'match' = points for matching other people
   players int not null check (players between 2 and 8),
   cats int not null,                      -- categories per round
   seconds int not null,                   -- timer
@@ -36,6 +37,10 @@ create table if not exists public.letter_lists_game_players (
   best_round int not null default 0,
   primary key (game_id, seat)
 );
+-- Added with Match mode (safe to run again on an older copy of these tables):
+alter table public.letter_lists_games add column if not exists mode text not null default 'classic';
+alter table public.letter_lists_games add column if not exists team boolean not null default false; -- 2 players in Match mode: one shared team score, no winner
+alter table public.letter_lists_game_players add column if not exists matches int not null default 0; -- answers the same as someone else's
 create index if not exists letter_lists_gp_player on public.letter_lists_game_players (player_id);
 
 -- The family's own categories: each account keeps its own list.
@@ -93,8 +98,10 @@ begin
     return jsonb_build_object('ok', true, 'duplicate', true);
   end if;
 
-  insert into letter_lists_games (id, online, players, cats, seconds, rounds, end_type, end_value, cancel, bonus, started_at, reported_by)
+  insert into letter_lists_games (id, mode, team, online, players, cats, seconds, rounds, end_type, end_value, cancel, bonus, started_at, reported_by)
   values (gid,
+    case when g ->> 'mode' = 'match' then 'match' else 'classic' end,
+    coalesce((g ->> 'team')::boolean, false) and g ->> 'mode' = 'match' and n = 2,
     coalesce((g ->> 'online')::boolean, false),
     n,
     least(greatest(coalesce((g ->> 'cats')::int, 6), 1), 30),
@@ -111,7 +118,7 @@ begin
     p := g -> 'players' -> i;
     bot := coalesce((p ->> 'isBot')::boolean, false);
     s := scores[i + 1];
-    insert into letter_lists_game_players (game_id, seat, player_id, name, is_bot, level, score, place, good, unique_answers, bonus, best_round)
+    insert into letter_lists_game_players (game_id, seat, player_id, name, is_bot, level, score, place, good, unique_answers, bonus, best_round, matches)
     values (gid, i,
       case when bot then null else nullif(p ->> 'userId', '')::uuid end,
       left(coalesce(nullif(btrim(p ->> 'name'), ''), case when bot then 'Computer' else 'Guest' end), 24),
@@ -122,7 +129,8 @@ begin
       least(greatest(coalesce((p ->> 'good')::int, 0), 0), cl),
       least(greatest(coalesce((p ->> 'unique')::int, 0), 0), cl),
       least(greatest(coalesce((p ->> 'bonus')::int, 0), 0), cl),
-      least(greatest(coalesce((p ->> 'best')::int, 0), 0), cl));
+      least(greatest(coalesce((p ->> 'best')::int, 0), 0), cl),
+      least(greatest(coalesce((p ->> 'matches')::int, 0), 0), cl));
   end loop;
   return jsonb_build_object('ok', true);
 end $$;
@@ -132,20 +140,25 @@ create or replace function public.letter_lists_summary(p uuid)
 returns jsonb
 language sql stable security definer set search_path = public as $$
   with mine as (
-    select g.*, gp.score, gp.place, gp.good, gp.unique_answers, gp.bonus as bonus_pts, gp.best_round
+    select g.*, gp.score, gp.place, gp.good, gp.unique_answers, gp.bonus as bonus_pts, gp.best_round, gp.matches
     from letter_lists_game_players gp join letter_lists_games g on g.id = gp.game_id
     where gp.player_id = p
   )
   select jsonb_build_object(
     'games', (select count(*) from mine),
-    'wins', (select count(*) from mine where place = 1),
-    'winPct', (select round(100.0 * count(*) filter (where place = 1) / nullif(count(*), 0), 1) from mine),
+    'wins', (select count(*) from mine where place = 1 and not team),
+    'winPct', (select round(100.0 * count(*) filter (where place = 1) / nullif(count(*), 0), 1) from mine where not team),
     'onlineGames', (select count(*) from mine where online),
-    'onlineWins', (select count(*) from mine where online and place = 1),
+    'onlineWins', (select count(*) from mine where online and place = 1 and not team),
+    'teamGames', (select count(*) from mine where team),
+    'bestTeam', (select coalesce(max(score), 0) from mine where team),
     'answers', (select coalesce(sum(good), 0) from mine),
     'unique', (select coalesce(sum(unique_answers), 0) from mine),
     'bonus', (select coalesce(sum(bonus_pts), 0) from mine),
     'bestRound', (select coalesce(max(best_round), 0) from mine),
+    'matches', (select coalesce(sum(matches), 0) from mine),
+    'matchGames', (select count(*) from mine where mode = 'match'),
+    'matchWins', (select count(*) from mine where mode = 'match' and place = 1 and not team),
     'rounds', (select coalesce(sum(rounds), 0) from mine),
     'lastPlayed', (select max(ended_at) from mine)
   );
@@ -159,7 +172,7 @@ language sql stable security definer set search_path = public as $$
     'summary', letter_lists_summary(p),
     'recent', coalesce((
       select jsonb_agg(x order by x.ended_at desc) from (
-        select g.id, g.online, g.ended_at, g.players, g.rounds, me.place, me.score,
+        select g.id, g.mode, g.team, g.online, g.ended_at, g.players, g.rounds, me.place, me.score,
           (select jsonb_agg(jsonb_build_object('name', q.name, 'bot', q.is_bot, 'place', q.place, 'score', q.score) order by q.place, q.seat)
              from letter_lists_game_players q where q.game_id = g.id) as table
         from letter_lists_game_players me join letter_lists_games g on g.id = me.game_id
