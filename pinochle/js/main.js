@@ -342,7 +342,8 @@ function renderMediaButtons() {
     const on = app.media?.[b.dataset.media];
     b.classList.toggle('on', !!on);
     b.classList.toggle('off', !on);
-    if (b.classList.contains('btn')) b.textContent = b.dataset.media === 'cam' ? `📷 Camera ${on ? 'on' : 'off'}` : `🎤 Mic ${on ? 'on' : 'off'}`;
+    if (b.classList.contains('btn')) b.textContent = b.dataset.media === 'cam' ? (on ? '📷 Camera is on' : '📷 Turn on camera') : (on ? '🎤 Mic is on' : '🔇 Turn on mic');
+    else b.textContent = b.dataset.media === 'cam' ? (on ? '📷' : '🚫') : (on ? '🎤' : '🔇');
   });
 }
 const videoEls = new Map(); // seat -> <video>

@@ -2,6 +2,8 @@
 // Ways to play: against the computer, two people passing one iPad, online with a room code (the host's
 // browser runs the game and the others connect over PeerJS, like Yaniv), and Team Battle for 4 on two boards.
 import { NetHost, NetClient, createPeer, randomCode, hostPeerId } from './net.js';
+// Camera and microphone: Pinochle's peer-to-peer Media class, the same as Yaniv, Casino and the others.
+import { Media } from '../pinochle/js/media.js';
 
 const C = window.CTF;
 const KEY = 'captureFlag.v1', NAME_KEY = 'captureFlag.name', OPTS_KEY = 'captureFlag.opts';
@@ -22,7 +24,8 @@ const form = { name: localStorage.getItem(NAME_KEY) || '', code: '' };
 let G = null;
 let ui = 'menu';         // pop-up on top: 'menu' | 'online' | 'lobby' | 'help' | 'over' | 'confirmNew' | 'confirmQuit' | null
 let uiBack = null;
-const NET = { mode: 'off', peer: null, net: null, code: '', lobby: null, mySeat: 0, busy: false, msg: '' };
+const NET = { mode: 'off', peer: null, net: null, code: '', lobby: null, mySeat: 0, busy: false, msg: '', media: null, people: [], av: {} };
+const online = () => NET.mode !== 'off';
 
 // ------------------------------------------------------------------ helpers about the current game
 const st = () => (G && G.role !== 'client' ? G.st : null);
@@ -219,7 +222,8 @@ function pieceTile(r, color, extra = '') {
 }
 
 // ------------------------------------------------------------------ main render
-function render() {
+function render() { renderMain(); renderMedia(); }
+function renderMain() {
   renderModal();
   const v = view();
   const board = $('board');
@@ -293,8 +297,11 @@ function renderSide(v, px) {
     h += `<div class="box"><div class="flags"><span class="t red">🔴 ${'🚩'.repeat(f[0]) || '—'}</span><span class="t blue">🔵 ${'🚩'.repeat(f[1]) || '—'}</span></div>
       <p class="tip" style="text-align:center">Get all 4 flags to win! You're on ${teamName(C.teamOf(v, me))} with ${esc(nameOf(v, C.partnerOf(me)))}.</p></div>`;
   }
-  // players on my board
-  h += '<div class="box">' + [enemy, me].map((s) => `<div class="plr${v.phase === 'play' && B.turn === C.sideOf(s) ? ' turn' : ''}"><span class="dot ${colorOf(v, s)}"></span>${v.seats[s].kind === 'bot' ? '🤖 ' : ''}${esc(nameOf(v, s))}${s === me ? ' <small>(you)</small>' : ''}${v.seats[s].away ? ' <small>📴 away</small>' : ''}</div>`).join('') + '</div>';
+  // players on my board (online Team Battle lists everyone, so all the cameras have a spot)
+  const shown = v.mode === 'team' && G.role !== 'local' ? [enemy, me, ...[0, 1, 2, 3].filter((s) => s !== enemy && s !== me)] : [enemy, me];
+  const players = '<div class="box">' + shown.map((s) => `<div class="plr${v.phase === 'play' && v.boards[C.boardOf(v, s)].turn === C.sideOf(s) ? ' turn' : ''}"><span class="dot ${colorOf(v, s)}"></span>${G.role !== 'local' ? `<span class="pav" data-vid="${s}">${v.seats[s].kind === 'bot' ? '🤖' : '🙂'}</span>` : (v.seats[s].kind === 'bot' ? '🤖 ' : '')}${esc(nameOf(v, s))}${s === me ? ' <small>(you)</small>' : ''}${v.seats[s].away ? ' <small>📴 away</small>' : ''}${mediaTags(personAt(s))}</div>`).join('') + '</div>';
+  // online, the players (and their cameras) go at the top so they're always in view
+  h = G.role !== 'local' ? players + h : h + players;
   if (v.mode === 'team' && v.phase !== 'setup') {
     const res = v.reserves[me] || [];
     const myTurn = v.phase === 'play' && B.turn === side;
@@ -502,7 +509,7 @@ const MODALS = {
       if (NET.msg) h += `<p style="color:#ffa8a8;font-weight:700">${esc(NET.msg)}</p>`;
       if (NET.busy) h += `<p>⏳ Connecting…</p>`;
     } else h += `<button class="big go" data-a="start" style="margin-top:12px">▶️ Start${sv ? ' a new game' : ''}</button>`;
-    h += `<div class="row"><button class="btn small gray" data-a="help">❓ How to play</button></div>`;
+    h += `<div class="row"><button class="btn small gray" data-a="help">❓ How to play</button><a class="btn small gray" href="../" style="display:grid;place-items:center;text-decoration:none;color:#fff">🏠 All games</a></div>`;
     return h;
   },
   lobby() {
@@ -513,7 +520,7 @@ const MODALS = {
       <p class="soft">Others open Capture the Flag, choose 🌐 Online and type this code.</p>`;
     const seatBox = (s) => {
       const p = L.seats[s], col = C.teamOf(L, s) === 0 ? 'red' : 'blue';
-      let inner = `<b>${p.kind === 'open' ? '…open seat' : (p.kind === 'bot' ? '🤖 ' : '🙂 ') + esc(p.name)}${s === NET.mySeat ? ' (you)' : ''}</b>`;
+      let inner = `<b>${p.kind === 'open' ? '…open seat' : `<span class="pav" data-vid="${s}">${p.kind === 'bot' ? '🤖' : '🙂'}</span> ` + esc(p.name)}${s === NET.mySeat ? ' (you)' : ''}${mediaTags(personAt(s))}</b>`;
       if (L.mode === 'team') inner += `<small>Board ${s < 2 ? 'A' : 'B'} · ${TEAM[C.teamOf(L, s)]} team</small>`;
       const btns = [];
       if (p.kind !== 'human' || s === NET.mySeat) {
@@ -526,6 +533,7 @@ const MODALS = {
     if (L.mode === 'team') h += `<p class="tip">Partners play on different boards: Red team = seats 1 &amp; 4, Blue team = seats 2 &amp; 3.</p>`;
     h += '<div class="seats">' + L.seats.map((_, s) => seatBox(s)).join('') + '</div>';
     h += `<p class="soft">${L.size === 'quick' ? '⚡ Quick 8×8' : '🏰 Classic 10×10'} · computer: ${L.level === 'easy' ? '🟢 Easy' : '🔴 Smart'}</p>`;
+    if (NET.media) h += `<div class="row"><button class="btn ${NET.media.mic ? 'go' : 'gray'} small" data-a="mic">${NET.media.mic ? '🎤 Mic is on' : '🔇 Turn on mic'}</button><button class="btn ${NET.media.cam ? 'go' : 'gray'} small" data-a="cam">${NET.media.cam ? '📷 Camera is on' : '📷 Turn on camera'}</button></div>`;
     const full = L.seats.every((p) => p.kind !== 'open');
     if (host) h += `<div class="row"><button class="btn go" data-a="go" ${full ? '' : 'disabled'}>▶️ Start</button><button class="btn gray" data-a="leave">🚪 Close room</button></div>${full ? '' : '<p class="soft">Fill every seat with a person or a 🤖 computer.</p>'}`;
     else h += `<p>⏳ Waiting for the host to start…</p><div class="row"><button class="btn gray" data-a="leave">🚪 Leave</button></div>`;
@@ -561,7 +569,7 @@ const MODALS = {
     h += '<button class="btn gray" data-a="help">❓ How to play</button>';
     if (host && G.st.seats.some((p) => p.away)) h += '<button class="btn gray" data-a="takeover">🤖 Computer plays for away players</button>';
     if (playing) h += '<button class="btn red" data-a="quit">🏳️ Give up</button>';
-    h += `<button class="btn go" data-a="${G && G.role !== 'local' ? 'leave' : 'menuAsk'}">${G && G.role !== 'local' ? '🚪 Leave online game' : '🏠 New game / menu'}</button>`;
+    h += `<button class="btn go" data-a="${G && G.role !== 'local' ? 'leave' : 'menuAsk'}">${G && G.role !== 'local' ? '🚪 Leave online game' : '☰ Main menu'}</button>`;
     return h + '</div>';
   },
   help() {
@@ -617,10 +625,13 @@ function action(a, d) {
     case 'sit': sit(Number(d.s)); break;
     case 'bot': case 'open': setSeatKind(Number(d.s), a); break;
     case 'go': hostStart(); break;
+    case 'mic': case 'cam': toggleMedia(a); break;
   }
 }
 
 $('helpBtn').onclick = () => { uiBack = ui; ui = 'help'; render(); };
+$('micBtn').onclick = () => toggleMedia('mic');
+$('camBtn').onclick = () => toggleMedia('cam');
 $('menuBtn').onclick = () => { ui = G ? 'gameMenu' : 'menu'; render(); };
 window.addEventListener('resize', () => render());
 
@@ -637,6 +648,7 @@ async function hostGame() {
     const team = opts.players === 4;
     NET.lobby = { mode: team ? 'team' : 'duel', size: opts.size, level: opts.level, seats: Array.from({ length: team ? 4 : 2 }, (_, i) => (i === 0 ? { name: myName(), kind: 'human' } : { name: '', kind: 'open' })) };
     NET.net = new NetHost(peer, code, { onJoin: hostOnJoin, onMessage: hostOnMessage, onLeave: hostOnLeave });
+    setupMedia(peer);
     clearTimers(); G = null;
     ui = 'lobby';
   } catch (e) { NET.msg = e.message || String(e); }
@@ -659,8 +671,9 @@ function hostOnJoin(conn, msg) {
   setTimeout(() => { toast(name + ' joined!'); broadcast(); render(); }, 50);
   return { seat: k };
 }
-function hostOnMessage(seat, msg) {
+function hostOnMessage(seat, msg, conn) {
   if (msg.t === 'act' && G && G.role === 'host') doAct(seat, msg.a);
+  else if (msg.t === 'media') { NET.av[conn.peer] = { cam: !!msg.cam, mic: !!msg.mic }; broadcast(); render(); }
   else if (msg.t === 'sit' && !G) {
     const L = NET.lobby, to = Number(msg.seat);
     if (!L.seats[to] || L.seats[to].kind === 'human') return;
@@ -682,8 +695,9 @@ function hostOnLeave(seat) {
 }
 function broadcast() {
   if (NET.mode !== 'host' || !NET.net) return;
-  if (G) NET.net.broadcast((seat) => ({ t: 'state', seat, v: C.viewFor(G.st, seat), code: NET.code }));
-  else NET.net.broadcast((seat) => ({ t: 'lobby', seat, lobby: NET.lobby, code: NET.code }));
+  const people = hostPeople();
+  if (G) NET.net.broadcast((seat) => ({ t: 'state', seat, v: C.viewFor(G.st, seat), code: NET.code, people }));
+  else NET.net.broadcast((seat) => ({ t: 'lobby', seat, lobby: NET.lobby, code: NET.code, people }));
 }
 function sit(to) {
   if (NET.mode === 'client') { NET.net.send({ t: 'sit', seat: to }); return; }
@@ -723,12 +737,14 @@ async function joinGame() {
     const peer = await createPeer();
     const client = new NetClient(peer, code, { name: myName(), token: '', onMessage: clientOnMessage, onClose: () => { if (NET.mode === 'client') { toast('The host closed the game.', 3500); endOnline(); } } });
     NET.mode = 'client'; NET.peer = peer; NET.net = client; NET.code = code;
+    setupMedia(peer);
     await client.connect();
     clearTimers(); G = null; NET.lobby = null; ui = 'lobby';
-  } catch (e) { NET.msg = e.message || String(e); NET.mode = 'off'; try { NET.peer && NET.peer.destroy(); } catch (x) { /* */ } }
+  } catch (e) { NET.msg = e.message || String(e); NET.mode = 'off'; stopMedia(); try { NET.peer && NET.peer.destroy(); } catch (x) { /* */ } }
   NET.busy = false; render();
 }
 function clientOnMessage(msg) {
+  if (msg.people) NET.people = msg.people;
   if (msg.t === 'error') { if (msg.fatal) { NET.msg = msg.error; endOnline(); } else toast(msg.error); return; }
   if (msg.t === 'welcome') { NET.mySeat = msg.seat; return; }
   if (msg.t === 'lobby') { NET.mySeat = msg.seat; NET.lobby = msg.lobby; if (G) { G = null; } ui = 'lobby'; render(); return; }
@@ -753,9 +769,86 @@ function leaveOnline() {
 }
 function endOnline() {
   clearTimers();
-  NET.mode = 'off'; NET.net = null; NET.peer = null; NET.code = ''; NET.lobby = null;
+  stopMedia();
+  NET.mode = 'off'; NET.net = null; NET.peer = null; NET.code = ''; NET.lobby = null; NET.people = []; NET.av = {};
   G = null; ui = 'menu'; render();
 }
+
+// ------------------------------------------------------------------ camera and microphone
+function setupMedia(peer) {
+  NET.media = new Media(() => render());
+  NET.media.attach(peer);
+}
+function stopMedia() { if (NET.media) { NET.media.stopAll(); NET.media = null; } }
+// Who sits where, with the PeerJS id to call them on (only the host knows; it sends this to everyone).
+function hostPeople() {
+  const seats = G && G.st ? G.st.seats : NET.lobby ? NET.lobby.seats : [];
+  return seats.map((p, s) => {
+    if (!p || p.kind !== 'human' || p.away) return null;
+    let peerId = null;
+    if (s === NET.mySeat) peerId = NET.peer && NET.peer.id;
+    else for (const [c, k] of NET.net ? NET.net.conns : []) if (k === s && c.open) peerId = c.peer;
+    if (!peerId) return null;
+    const f = s === NET.mySeat ? { cam: !!NET.media?.cam, mic: !!NET.media?.mic } : NET.av[peerId] || {};
+    return { peerId, cam: !!f.cam, mic: !!f.mic };
+  });
+}
+const people = () => (NET.mode === 'host' ? hostPeople() : NET.mode === 'client' ? NET.people || [] : []);
+const personAt = (s) => (online() ? people()[s] : null);
+const mediaTags = (x) => (x?.mic ? ' 🎤' : '') + (x?.cam ? ' 📷' : '');
+function reportMedia() {
+  const cam = !!NET.media?.cam, mic = !!NET.media?.mic;
+  if (NET.mode === 'client') NET.net?.send({ t: 'media', cam, mic });
+  else if (NET.mode === 'host') broadcast();
+  render();
+}
+// Taps are done one after another, so tapping 🎤 and 📷 quickly can't undo each other.
+let mediaQueue = Promise.resolve();
+function toggleMedia(kind) {
+  mediaQueue = mediaQueue.then(async () => {
+    const m = NET.media; if (!m) return;
+    try { await m.set({ cam: m.cam, mic: m.mic, [kind]: !m[kind] }); } catch (e) { toast(e.message, 4000); }
+    if (NET.media === m) reportMedia();
+  });
+  return mediaQueue;
+}
+// Puts each person's camera picture where their face goes (any element with data-vid="<seat>"),
+// and plays everyone's sound through hidden <audio> elements.
+const vids = new Map(); // seat -> <video>
+function renderMedia() {
+  const m = NET.media, list = online() && m ? people().map((x, k) => (x ? { ...x, k } : null)).filter(Boolean) : [];
+  if (m) m.setTargets(list.map((x) => x.peerId));
+  for (const x of list) {
+    const mine = x.k === NET.mySeat;
+    const stream = mine ? (m.cam ? m.local : null) : (x.cam ? m.remote.get(x.peerId) : null);
+    const spot = stream && stream.getVideoTracks().length ? document.querySelector(`[data-vid="${x.k}"]`) : null;
+    let v = vids.get(x.k);
+    if (!spot) { if (v) { v.parentElement?.classList.remove('has-video'); v.srcObject = null; v.remove(); vids.delete(x.k); } continue; }
+    if (!v) { v = document.createElement('video'); v.autoplay = true; v.muted = true; v.playsInline = true; v.setAttribute('playsinline', ''); v.className = 'cam'; vids.set(x.k, v); }
+    v.classList.toggle('mirror', mine);
+    if (v.srcObject !== stream) v.srcObject = stream;
+    if (v.parentElement !== spot) { v.parentElement?.classList.remove('has-video'); spot.append(v); spot.classList.add('has-video'); }
+    v.play().catch(() => {});
+  }
+  for (const [k, v] of vids) if (!list.some((x) => x.k === k)) { v.parentElement?.classList.remove('has-video'); v.srcObject = null; v.remove(); vids.delete(k); }
+  const box = $('audio');
+  const want = new Map(m ? [...m.remote].filter(([id, st]) => st.getAudioTracks().length && list.some((x) => x.peerId === id && x.mic)) : []);
+  for (const el of [...box.children]) { if (!want.has(el.dataset.peer) || el.srcObject !== want.get(el.dataset.peer)) el.remove(); else want.delete(el.dataset.peer); }
+  for (const [id, stream] of want) {
+    const a = document.createElement('audio');
+    a.autoplay = true; a.setAttribute('playsinline', ''); a.dataset.peer = id; a.srcObject = stream;
+    box.append(a); a.play().catch(() => {});
+  }
+  const show = online() && !!m;
+  $('micBtn').style.display = show ? '' : 'none';
+  $('camBtn').style.display = show ? '' : 'none';
+  $('micBtn').textContent = m?.mic ? '🎤' : '🔇';
+  $('camBtn').textContent = m?.cam ? '📷' : '🚫';
+  $('micBtn').classList.toggle('on', !!m?.mic);
+  $('camBtn').classList.toggle('on', !!m?.cam);
+}
+// iPads only play sound after a tap, so try again on every tap.
+document.addEventListener('pointerdown', () => { for (const a of document.querySelectorAll('#audio audio, video.cam')) if (a.paused) a.play().catch(() => {}); });
 
 // ------------------------------------------------------------------ go
 {

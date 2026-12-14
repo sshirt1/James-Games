@@ -17,6 +17,10 @@ This repo is **James Games**, a family website of small kids' games (ages roughl
 - **Avatars:** `pinochle/js/avatar.js` draws each account's build-your-own cartoon face (saved in `pinochle_players.avatar` through `pinochle_set_avatar`) and has the avatar maker. Pinochle, Tile Tycoon, Yaniv, Casino, Chinese Patience, Mind Match and `stats/` use it: call `wantAvatars(userIds)` when you see account ids, `avatarHTML(userId, fallback)` to draw one, `onAvatars(render)` to redraw when they arrive, and `openAvatarBuilder()` from the signed-in area. A new game with sign-in should do the same.
 - **Family Stats page:** `stats/` combines the card and board games' public `*_leaderboard()` Supabase functions into one scoreboard. A new game with family-account stats should get a `<game>_leaderboard()` returning `[{ id, name, games, wins, ... }]` and an entry in `GAMES` in `stats/index.html`.
 
+## Same controls in every game
+- **Getting out:** the game's start screen has a "🏠 All games" button (to `../`), and the top bar has a 🏠 icon. During a game, ☰ goes back to that game's start screen (or a menu that leads there), asking first if a game would be lost.
+- **Online mic and camera:** 🎤 and 📷 buttons in the top bar (🔇 and 🚫 when off, green when on), "🔇 Turn on mic" / "📷 Turn on camera" buttons in the lobby, and each camera picture shown where that player's face or avatar goes (`data-vid="<seat>"`). Use `pinochle/js/media.js` and copy the media block from `yaniv/game.js` (Tile Tycoon's `media.js` adds screen sharing on top).
+
 ## Kid-friendly basics
 - Large touch targets (at least 44 px, ideally 64 px or more), emoji plus a single-word label, as little reading as possible.
 - No way to lose progress by accident: confirm destructive actions, autosave.

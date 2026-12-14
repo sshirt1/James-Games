@@ -81,7 +81,7 @@ header h1{margin:0;font-size:24px;white-space:nowrap}
 .left div{display:flex;align-items:center;gap:3px;font-weight:800;background:rgba(255,255,255,.08);border-radius:10px;padding:3px 6px;font-size:15px}
 .left div.zero{opacity:.35;text-decoration:line-through}
 .left .e{font-size:22px}
-.btn{min-height:64px;padding:0 20px;font-size:21px;font-weight:800;background:#1971c2;box-shadow:0 5px 0 #0b4a85}
+.btn{border-radius:14px;min-height:64px;padding:0 20px;font-size:21px;font-weight:800;background:#1971c2;box-shadow:0 5px 0 #0b4a85}
 .btn.go{background:#f08c00;box-shadow:0 5px 0 #a35f00}
 .btn.green{background:#2b8a3e;box-shadow:0 5px 0 #1b5e28}
 .btn.gray{background:#5c7466;box-shadow:0 5px 0 #34463b}
@@ -113,6 +113,13 @@ header h1{margin:0;font-size:24px;white-space:nowrap}
 #battle .sub{font-size:17px;color:var(--muted);margin-top:4px}
 
 /* pop-ups */
+/* camera pictures sit where a player's face goes (same as Yaniv, Casino and the others) */
+.pav{position:relative;display:inline-grid;place-items:center;width:30px;height:30px;font-size:22px;vertical-align:middle;margin-right:4px}
+.icon.on{background:#2bb673}
+.has-video{min-width:96px;min-height:72px}
+.has-video>:not(video.cam){visibility:hidden}
+video.cam{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:96px;height:72px;object-fit:cover;border-radius:12px;background:#000;box-shadow:0 2px 8px rgba(0,0,0,.4)}
+video.cam.mirror{transform:translate(-50%,-50%) scaleX(-1)}
 #overlay{position:fixed;inset:0;background:rgba(0,20,10,.7);display:none;place-items:center;z-index:10;padding:16px}
 #overlay.show{display:grid}
 #overlay.solid{background:#12291b}
@@ -181,6 +188,8 @@ details.armybox summary{font-weight:800;cursor:pointer;min-height:36px;display:f
     <h1>🚩 Capture the Flag</h1>
     <div id="status"></div>
     <span id="roomTag"></span>
+    <button class="icon" id="micBtn" aria-label="Microphone" style="display:none">🔇</button>
+    <button class="icon" id="camBtn" aria-label="Camera" style="display:none">🚫</button>
     <button class="icon" id="helpBtn" aria-label="How to play">❓</button>
     <button class="icon" id="menuBtn" aria-label="Menu">☰</button>
   </header>
@@ -192,6 +201,7 @@ details.armybox summary{font-weight:800;cursor:pointer;min-height:36px;display:f
 <div id="battle"></div>
 <div id="overlay"><div class="modal" id="modal"></div></div>
 <div id="toast"></div>
+<div id="audio" hidden></div>
 <!-- Online play uses the PeerJS library that Pinochle ships. -->
 <script src="../pinochle/vendor/peerjs.min.js"></script>
 <script src="./engine.js"></script>

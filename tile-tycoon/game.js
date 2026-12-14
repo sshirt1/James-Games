@@ -126,7 +126,7 @@ function doAction(a) {
 }
 
 /* ───────── online: host ───────── */
-function lobbySeat(extra) { return { name: 'Player', ai: false, host: false, token: null, userId: null, peerId: null, mic: false, screen: false, away: false, ...extra }; }
+function lobbySeat(extra) { return { name: 'Player', ai: false, host: false, token: null, userId: null, peerId: null, mic: false, cam: false, screen: false, away: false, ...extra }; }
 // Seat numbers of connections at or after `from` move by `delta` (a lobby seat was added or removed).
 function shiftConns(from, delta) { for (const [c, s] of NET.net.conns) if (s >= from && s < WATCH) NET.net.conns.set(c, s + delta); }
 
@@ -152,8 +152,8 @@ async function hostGame(resume) {
       const hs = S.online.hostSeat ?? 0;
       NET.seat = hs >= 0 ? hs : WATCH;
       S.players.forEach((p, k) => {
-        if (k === hs) Object.assign(p, { peerId: peer.id, mic: false, screen: false, away: false, userId: account.user?.id || p.userId || null });
-        else if (p.remote) Object.assign(p, { away: true, peerId: null, mic: false, screen: false });
+        if (k === hs) Object.assign(p, { peerId: peer.id, mic: false, cam: false, screen: false, away: false, userId: account.user?.id || p.userId || null });
+        else if (p.remote) Object.assign(p, { away: true, peerId: null, mic: false, cam: false, screen: false });
       });
     } else {
       S = null; NET.seat = 0; NET.opts = { show: false };
@@ -176,7 +176,7 @@ function hostOnJoin(conn, msg) {
   const name = String(msg.name || 'Player').trim().slice(0, 16) || 'Player';
   const token = typeof msg.token === 'string' ? msg.token.slice(0, 40) : null;
   const userId = typeof msg.userId === 'string' && /^[0-9a-f-]{36}$/i.test(msg.userId) ? msg.userId : null;
-  const who = { name, token, userId, peerId: conn.peer, mic: false, screen: false, away: false, ai: false, remote: true };
+  const who = { name, token, userId, peerId: conn.peer, mic: false, cam: false, screen: false, away: false, ai: false, remote: true };
   if (!S) { // still in the lobby
     const L = NET.lobby;
     let i = L.findIndex((x) => token && x.token === token && !x.host);
@@ -202,7 +202,7 @@ function hostOnMessage(seat, msg, conn) {
   if (msg.t === 'act') { const err = applyAction(seat, msg.a); if (err) NET.net.sendConn(conn, { t: 'error', error: err }); }
   else if (msg.t === 'media' && seat < WATCH) {
     const x = S ? S.players[seat] : NET.lobby[seat];
-    if (x) { x.mic = !!msg.mic; x.screen = !!msg.screen; }
+    if (x) { x.mic = !!msg.mic; x.cam = !!msg.cam; x.screen = !!msg.screen; }
     pump();
   }
 }
@@ -216,7 +216,7 @@ function hostOnLeave(seat) {
     pump(); return;
   }
   const p = S.players[seat]; if (!p) return;
-  Object.assign(p, { away: true, peerId: null, mic: false, screen: false });
+  Object.assign(p, { away: true, peerId: null, mic: false, cam: false, screen: false });
   S.log.push(`${p.name} left. A computer plays for them until they come back.`);
   pump();
 }
@@ -226,7 +226,7 @@ function setHostPlays(plays) {
   const L = NET.lobby, i = L.findIndex((x) => x.host);
   if (plays && i < 0) {
     if (L.length >= MAX_PLAYERS) { toast('The room is full.'); return; }
-    L.unshift(lobbySeat({ name: myName() || 'Host', host: true, token: myToken, userId: account.user?.id || null, peerId: NET.peer.id, mic: !!NET.media?.mic, screen: !!NET.media?.screen }));
+    L.unshift(lobbySeat({ name: myName() || 'Host', host: true, token: myToken, userId: account.user?.id || null, peerId: NET.peer.id, mic: !!NET.media?.mic, cam: !!NET.media?.cam, screen: !!NET.media?.screen }));
     shiftConns(0, 1); NET.seat = 0;
   } else if (!plays && i >= 0) {
     L.splice(i, 1); shiftConns(i + 1, -1); NET.seat = WATCH;
@@ -238,7 +238,7 @@ function startOnline() {
   const L = NET.lobby;
   if (L.length < 2) { toast('Add a computer or wait for someone to join.'); return; }
   S = TT.newGame(L.map((x) => ({ name: x.name, ai: x.ai })));
-  S.players.forEach((p, k) => { const x = L[k]; Object.assign(p, { token: x.token, userId: x.userId, peerId: x.peerId, mic: x.mic, screen: x.screen, away: false, remote: !x.ai && !x.host }); });
+  S.players.forEach((p, k) => { const x = L[k]; Object.assign(p, { token: x.token, userId: x.userId, peerId: x.peerId, mic: x.mic, cam: x.cam, screen: x.screen, away: false, remote: !x.ai && !x.host }); });
   S.opts = { show: !!NET.opts.show };
   S.online = { code: NET.code, hostSeat: L.findIndex((x) => x.host) };
   NET.lobby = null; selTile = null; cart = []; disp = null; peek = null;
@@ -247,7 +247,7 @@ function startOnline() {
 // Back to the lobby with the same people, for another game.
 function backToLobby() {
   const hs = S.online?.hostSeat ?? 0;
-  NET.lobby = S.players.map((p, k) => lobbySeat({ name: p.name, ai: p.ai || p.away, host: k === hs, token: p.token, userId: p.userId, peerId: p.away ? null : p.peerId, mic: p.mic, screen: p.screen }));
+  NET.lobby = S.players.map((p, k) => lobbySeat({ name: p.name, ai: p.ai || p.away, host: k === hs, token: p.token, userId: p.userId, peerId: p.away ? null : p.peerId, mic: p.mic, cam: p.cam, screen: p.screen }));
   NET.opts = { show: !!S.opts?.show };
   S = null; ui = null; localStorage.removeItem(ONLINE_KEY);
   pump();
@@ -260,7 +260,7 @@ function viewFor(seat) {
   v.players.forEach((p, k) => { if (k !== seat) p.tiles = []; delete p.token; });
   return v;
 }
-function lobbyView() { return NET.lobby.map(({ name, ai, host, mic, screen, peerId, userId }) => ({ name, ai, host, mic, screen, peerId, userId })); }
+function lobbyView() { return NET.lobby.map(({ name, ai, host, mic, cam, screen, peerId, userId }) => ({ name, ai, host, mic, cam, screen, peerId, userId })); }
 function screensCount() { return NET.watchers.length + (NET.mode === 'host' && NET.seat >= WATCH ? 1 : 0); }
 function broadcast() {
   if (NET.mode !== 'host' || !NET.net) return;
@@ -349,9 +349,9 @@ function setURL(params) {
 }
 const shareLink = () => { const u = new URL(location.href); u.search = ''; u.searchParams.set('join', NET.code); return u.toString(); };
 
-/* ───────── voice chat and screen sharing ───────── */
+/* ───────── voice, camera and screen sharing ───────── */
 function setupMedia(peer) {
-  NET.media = new Media(() => { renderAudio(); renderScreens(); renderHeader(); });
+  NET.media = new Media(() => { renderAudio(); renderScreens(); renderCams(); renderHeader(); });
   NET.media.onScreenEnded = () => reportMedia();
   NET.media.attach(peer);
 }
@@ -361,21 +361,24 @@ function updateMediaTargets() {
   NET.media.setTargets(isScreen() ? [] : list.map((x) => x.peerId).filter(Boolean));
 }
 function reportMedia() {
-  const mic = !!NET.media?.mic, screen = !!NET.media?.screen;
-  if (NET.mode === 'client') NET.net.send({ t: 'media', mic, screen });
-  else if (NET.mode === 'host') { const x = S ? S.players[NET.seat] : NET.lobby?.[NET.seat]; if (x) { x.mic = mic; x.screen = screen; } pump(); }
+  const mic = !!NET.media?.mic, cam = !!NET.media?.cam, screen = !!NET.media?.screen;
+  if (NET.mode === 'client') NET.net.send({ t: 'media', mic, cam, screen });
+  else if (NET.mode === 'host') { const x = S ? S.players[NET.seat] : NET.lobby?.[NET.seat]; if (x) { x.mic = mic; x.cam = cam; x.screen = screen; } pump(); }
   render();
 }
-async function toggleMic() {
-  if (!NET.media) return;
-  try { await NET.media.setMic(!NET.media.mic); } catch (e) { toast(e.message); }
-  reportMedia();
+// Taps are done one after another, so tapping 🎤 and 📷 quickly can't undo each other.
+let mediaQueue = Promise.resolve();
+function queueMedia(fn) {
+  mediaQueue = mediaQueue.then(async () => {
+    const m = NET.media; if (!m) return;
+    try { await fn(m); } catch (e) { toast(e.message); }
+    if (NET.media === m) reportMedia();
+  });
+  return mediaQueue;
 }
-async function toggleScreen() {
-  if (!NET.media) return;
-  try { await NET.media.setScreen(!NET.media.screen); } catch (e) { toast(e.message); }
-  reportMedia();
-}
+const toggleMic = () => queueMedia((m) => m.setMic(!m.mic));
+const toggleCam = () => queueMedia((m) => m.setCam(!m.cam));
+const toggleScreen = () => queueMedia((m) => m.setScreen(!m.screen));
 function nameOfPeer(id) {
   const list = S ? S.players : NET.lobby || [];
   return list.find((x) => x.peerId === id)?.name || 'Someone';
@@ -393,7 +396,7 @@ function renderAudio() {
 // Other players' shared screens show in little windows in the corner.
 function renderScreens() {
   const box = $('screens'); if (!NET.media) { box.innerHTML = ''; return; }
-  const want = new Map([...NET.media.remote].filter(([id, st]) => st.getVideoTracks().length && !hiddenScreens.has(id + ':' + st.id)));
+  const want = new Map([...NET.media.remoteScreen].filter(([id, st]) => st.getVideoTracks().length && !hiddenScreens.has(id + ':' + st.id)));
   for (const el of [...box.children]) {
     const v = el.querySelector('video');
     if (!want.has(el.dataset.peer) || v.srcObject !== want.get(el.dataset.peer)) el.remove(); else { want.delete(el.dataset.peer); el.querySelector('b').textContent = `🖥️ ${nameOfPeer(el.dataset.peer)}'s screen ${el.classList.contains('min') ? '▸' : '▾'}`; }
@@ -406,8 +409,30 @@ function renderScreens() {
     box.append(el);
   }
 }
+// Puts each person's camera picture where their face goes (any element with data-vid="<seat>"),
+// the same way as Yaniv, Casino and the other games.
+const vids = new Map(); // seat -> <video>
+function renderCams() {
+  const m = NET.media;
+  const people = !online() || !m ? [] : S ? S.players.map((p, k) => ({ k, peerId: !p.away && !p.ai ? p.peerId : null, cam: p.cam }))
+    : (NET.lobby || []).map((x, k) => ({ k, peerId: x.ai ? null : x.peerId, cam: x.cam }));
+  const me = S ? mySeat() : NET.seat;
+  for (const x of people) {
+    const mine = x.k === me;
+    const stream = mine ? (m.cam ? m.local : null) : (x.cam && x.peerId ? m.remote.get(x.peerId) : null);
+    const spot = stream && stream.getVideoTracks().length ? document.querySelector(`[data-vid="${x.k}"]`) : null;
+    let v = vids.get(x.k);
+    if (!spot) { if (v) { v.parentElement?.classList.remove('has-video'); v.srcObject = null; v.remove(); vids.delete(x.k); } continue; }
+    if (!v) { v = document.createElement('video'); v.autoplay = true; v.muted = true; v.playsInline = true; v.setAttribute('playsinline', ''); v.className = 'cam'; vids.set(x.k, v); }
+    v.classList.toggle('mirror', mine);
+    if (v.srcObject !== stream) v.srcObject = stream;
+    if (v.parentElement !== spot) { v.parentElement?.classList.remove('has-video'); spot.append(v); spot.classList.add('has-video'); }
+    v.play().catch(() => {});
+  }
+  for (const [k, v] of vids) if (!people.some((x) => x.k === k)) { v.parentElement?.classList.remove('has-video'); v.srcObject = null; v.remove(); vids.delete(k); }
+}
 // iPads only play sound after a tap, so try again on every tap.
-document.addEventListener('pointerdown', () => { for (const a of document.querySelectorAll('#audio audio, #screens video')) if (a.paused) a.play().catch(() => {}); });
+document.addEventListener('pointerdown', () => { for (const a of document.querySelectorAll('#audio audio, #screens video, video.cam')) if (a.paused) a.play().catch(() => {}); });
 
 // A little "ding" when it becomes your turn in an online game.
 let lastDing = '';
@@ -553,6 +578,9 @@ function renderHeader() {
   $('micBtn').style.display = player ? '' : 'none';
   $('micBtn').textContent = NET.media?.mic ? '🎤' : '🔇';
   $('micBtn').classList.toggle('on', !!NET.media?.mic);
+  $('camBtn').style.display = player ? '' : 'none';
+  $('camBtn').textContent = NET.media?.cam ? '📷' : '🚫';
+  $('camBtn').classList.toggle('on', !!NET.media?.cam);
   $('shareBtn').style.display = player && Media.canShareScreen() ? '' : 'none';
   $('shareBtn').classList.toggle('on', !!NET.media?.screen);
   $('viewBtn').style.display = S && !scr ? '' : 'none';
@@ -569,7 +597,8 @@ function sharesHTML(p, k) {
   return sh || '<span style="opacity:.6">no shares</span>';
 }
 
-function render() {
+function render() { renderMain(); renderCams(); }
+function renderMain() {
   sizeBoard(); renderHeader();
   if (!S) { for (const id of ['board', 'players', 'companies', 'log', 'hand', 'actions', 'msg', 'mine', 'turnBox']) $(id).innerHTML = ''; renderModal(); return; }
   const z = TT.sizes(S), me = mySeat(), mine = me != null ? new Set(S.players[me].tiles) : new Set();
@@ -595,8 +624,8 @@ function render() {
   // players
   wantAvatars(S.players.map((p) => p.userId));
   $('players').innerHTML = S.players.map((p, k) => {
-    const tags = (online() && k === me ? ' <span class="you">you</span>' : '') + (p.mic && !p.away ? ' 🎤' : '') + (p.screen && !p.away ? ' 🖥️' : '') + (p.away ? ' <span class="away">away</span>' : '');
-    return `<div class="pl ${k === S.cur && S.phase !== 'over' ? 'cur' : ''}"><div class="pic">${pAvatar(p)}</div>
+    const tags = (online() && k === me ? ' <span class="you">you</span>' : '') + (p.mic && !p.away ? ' 🎤' : '') + (p.cam && !p.away ? ' 📷' : '') + (p.screen && !p.away ? ' 🖥️' : '') + (p.away ? ' <span class="away">away</span>' : '');
+    return `<div class="pl ${k === S.cur && S.phase !== 'over' ? 'cur' : ''}"><div class="pic" data-vid="${k}">${pAvatar(p)}</div>
       <div style="flex:1;min-width:0"><div style="display:flex;gap:6px"><span class="nm">${esc(p.name)}${tags}</span><span class="cash">${money(p.cash)}</span></div>
       <div class="sh">${sharesHTML(p, k)}</div></div></div>`;
   }).join('') + (S.opts?.show ? '' : '<div class="hint">🙈 Other players’ share counts are hidden.</div>');
@@ -800,10 +829,11 @@ function accountHTML() {
 function lobbyHTML() {
   const L = NET.lobby, host = NET.mode === 'host', hostPlays = L.some((x) => x.host);
   wantAvatars(L.map((x) => x.userId));
-  const rows = L.map((x, i) => `<div class="prow lob"><span style="font-size:26px">${x.ai ? '🤖' : avatarHTML(x.userId, '🙂')}</span><span class="nm2">${esc(x.name)}${x.host ? ' <span class="you">host</span>' : ''}${i === NET.seat ? ' <span class="you">you</span>' : ''}${x.mic ? ' 🎤' : ''}${x.screen ? ' 🖥️' : ''}</span>
+  const rows = L.map((x, i) => `<div class="prow lob"><span class="pic" style="font-size:26px" data-vid="${i}">${x.ai ? '🤖' : avatarHTML(x.userId, '🙂')}</span><span class="nm2">${esc(x.name)}${x.host ? ' <span class="you">host</span>' : ''}${i === NET.seat ? ' <span class="you">you</span>' : ''}${x.mic ? ' 🎤' : ''}${x.cam ? ' 📷' : ''}${x.screen ? ' 🖥️' : ''}</span>
     ${host && x.ai ? `<button class="x" data-a="lobbyRm" data-v="${i}" aria-label="Remove">✖</button>` : ''}</div>`).join('');
   const screens = NET.screens ? `<div class="prow lob"><span style="font-size:26px">📺</span><span class="nm2">${NET.screens} board screen${NET.screens > 1 ? 's' : ''}${isScreen() ? ' <span class="you">this device</span>' : ''}</span></div>` : '';
   const media = isScreen() ? '' : `<button class="btn ${NET.media?.mic ? 'go' : 'gray'} small" data-a="mic">${NET.media?.mic ? '🎤 Mic is on' : '🔇 Turn on mic'}</button>`
+    + `<button class="btn ${NET.media?.cam ? 'go' : 'gray'} small" data-a="cam">${NET.media?.cam ? '📷 Camera is on' : '📷 Turn on camera'}</button>`
     + (Media.canShareScreen() ? `<button class="btn ${NET.media?.screen ? 'go' : 'gray'} small" data-a="screen">${NET.media?.screen ? '🖥️ Sharing screen' : '🖥️ Share screen'}</button>` : '');
   return `<h2>🌐 Room code</h2><div class="code">${esc(NET.code)}</div>
     <p>Others open <b>James Games → Tile Tycoon → 🌐 Online</b> and type this code, or open the link.</p>
@@ -884,6 +914,7 @@ async function act(a, v) {
     case 'askLeave': ui = 'confirmLeave'; render(); return;
     case 'leave': ui = null; clearTimeout(retryTimer); leaveOnline(); return;
     case 'mic': toggleMic(); return;
+    case 'cam': toggleCam(); return;
     case 'screen': toggleScreen(); return;
     case 'share': {
       const link = shareLink();
@@ -928,6 +959,7 @@ $('helpBtn').onclick = () => act('help');
 $('newBtn').onclick = () => { ui = online() ? 'confirmLeave' : 'menu'; NET.msg = ''; render(); };
 $('speedBtn').onclick = () => { fast = !fast; localStorage.setItem(FAST_KEY, fast ? '1' : '0'); render(); };
 $('micBtn').onclick = () => toggleMic();
+$('camBtn').onclick = () => toggleCam();
 $('shareBtn').onclick = () => toggleScreen();
 $('viewBtn').onclick = () => { handView = !handView; localStorage.setItem(HANDVIEW_KEY, handView ? '1' : '0'); render(); };
 
