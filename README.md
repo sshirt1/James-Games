@@ -21,7 +21,7 @@ A collection of small touch games for kids, made for iPad (Safari) and working i
 | 🔋 Charge Rush | Kids | [`charge-rush/`](charge-rush/) | Drag gadgets onto charging pads before their batteries run out. |
 
 ## Family accounts and avatars
-Pinochle, Tile Tycoon, Yaniv, Casino, Chinese Patience and Mind Match share one family account (name + PIN). Signed-in players can tap **🎨 Avatar** to build a cartoon face (skin, hair, eyes, mouth, hat, extras, shirt and background). It shows at the table in all six games and on the Family Stats page. Avatars need [`pinochle/supabase/pinochle.sql`](pinochle/supabase/pinochle.sql) run again once in Supabase (it is safe to re-run).
+Pinochle, Tile Tycoon, Yaniv, Casino, Chinese Patience and Mind Match share one family account (name + PIN). Signed-in players can tap **🎨 Avatar** to build a cartoon face (skin, nose, hair and hair color, eyes, eyebrows, mouth, hats, extras like face paint or glasses, clothes and a patterned background). It shows at the table in all six games and on the Family Stats page. Avatars need [`pinochle/supabase/pinochle.sql`](pinochle/supabase/pinochle.sql) run again once in Supabase (it is safe to re-run).
 
 ## Adding a new game
 See [`CLAUDE.md`](CLAUDE.md). In short: make a new folder with an `index.html` and a `thumb.jpg`, add a 🏠 link back to `../`, and add one entry to the `GAMES` list in the root `index.html`.
