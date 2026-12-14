@@ -112,3 +112,10 @@ test('double aces count twice', () => {
   const hand = [M(S,RA),M(H,RA),M(C,RA),M(D,RA),M(S,RA,1),M(H,RA,1),M(C,RA,1),M(D,RA,1),M(S,R9),M(H,R9),M(C,R9),M(D,R9)];
   assert.equal(calcMeld(hand, S).total, 200 + 10);
 });
+
+test('solo game: your partner (North) is Gramps', () => {
+  const g = new GameHost();
+  g.setSeat(0, { type: 'human', name: 'James', token: 't', connected: true });
+  g.fillBots(); g.stop();
+  assert.deepEqual(g.s.seats.map((x) => x.name), ['James', 'Herman 🤖', 'Gramps 🤖', 'Selwin 🤖']);
+});
