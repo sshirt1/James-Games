@@ -35,6 +35,6 @@ Stats and saved categories live in the same Supabase project as Pinochle's accou
 1. In Supabase, open **SQL Editor → New query**.
 2. Paste all of [`supabase/letter_lists.sql`](supabase/letter_lists.sql) and click **Run**. It's safe to run again.
 
-Until then the game works normally. The Stats screen says stats aren't switched on yet, finished games are kept on the device and sent once stats are set up, and custom categories stay on the device. The Family Stats page (`stats/`) picks up `letter_lists_leaderboard()` automatically.
+Until then the game works normally. The Stats screen says stats aren't switched on yet, finished games are kept on the device and sent once stats are set up, and custom categories stay on the device. The Leaderboard page (`stats/`) picks up `letter_lists_leaderboard()` automatically.
 
 **Security:** anyone can read stats. Games can only be added through `letter_lists_report_game`, only by a signed-in player who was in that game, and each game is recorded once. Places are worked out on the server from the final scores. Games against computers count too (the computers are saved without an account). Each account can only see and change its own categories.

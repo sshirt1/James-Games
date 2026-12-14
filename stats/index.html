@@ -6,8 +6,8 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#1b2a4a">
-<title>Family Stats · James Games</title>
-<meta name="claude:search" content="Family Stats is the James Games scoreboard across all the card and board games (Chinese Patience, Casino, Yaniv, Clabyosh Pinochle, Tile Tycoon, Mind Match, Capture the Flag and Letter Lists). It combines each game's lifetime stats for signed-in family accounts: trophy cards for the most games played, most wins, best win rate and each game's champion, fun records (most Yanivs called, most Assafs, best Pinochle bid made, Pinochle money won, richest Tile Tycoon finish, most mergers, most Casino spades and builds, most Chinese Patience cards loaded onto others, most flags captured and knock-outs in Capture the Flag, most good Letter Lists answers), and a leaderboard that can be filtered by game and sorted by wins, games played or win percentage. Only games played while signed in count; computer players are not listed. Signed-in players see their cartoon avatar and can change it from the 🎨 button at the top; every player's avatar shows next to their name.">
+<title>Leaderboard · James Games</title>
+<meta name="claude:search" content="Leaderboard is the James Games scoreboard across all the card and board games (Chinese Patience, Casino, Yaniv, Clabyosh Pinochle, Tile Tycoon, Mind Match, Capture the Flag and Letter Lists). It combines each game's lifetime stats for signed-in family accounts: trophy cards for the most games played, most wins, best win rate and each game's champion, fun records (most Yanivs called, most Assafs, best Pinochle bid made, Pinochle money won, richest Tile Tycoon finish, most mergers, most Casino spades and builds, most Chinese Patience cards loaded onto others, most flags captured and knock-outs in Capture the Flag, most good Letter Lists answers), and a leaderboard that can be filtered by game and sorted by wins, games played or win percentage. A toggle at the top switches between 🏆 Everyone and 🙂 Just me: your own totals across every game (games, wins, win %, your rank), the trophies you hold, and a card for each game with your wins, rank and fun numbers. Only games played while signed in count; computer players are not listed. Signed-in players see their cartoon avatar and can change it from the 🎨 button at the top; every player's avatar shows next to their name.">
 <link rel="icon" href="../icon-512.png">
 <link rel="apple-touch-icon" href="../icon-512.png">
 <style>
@@ -57,8 +57,28 @@ h2{margin:26px 0 12px;font-size:clamp(24px,4vw,34px)}
 .pct{font-size:20px;font-weight:800;text-align:center;margin-bottom:4px}
 .empty{padding:30px;text-align:center;color:var(--soft);font-size:20px}
 .msg{background:rgba(255,255,255,.12);border-radius:20px;padding:18px;text-align:center;font-size:19px}
+.whobar{display:flex;gap:12px;justify-content:center;margin:0 0 18px}
+.whobar .chip{min-height:64px;font-size:22px;padding:0 26px;white-space:nowrap}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:14px}
+.tile{background:var(--card);color:var(--dark);border-radius:22px;padding:14px;text-align:center;box-shadow:0 6px 0 rgba(0,0,0,.22)}
+.tile .ico{font-size:34px}.tile .big{font-size:34px;font-weight:800;line-height:1.1}.tile .lab{font-size:15px;color:var(--soft);font-weight:700}
+.mehead{display:flex;align-items:center;gap:14px;justify-content:center;font-size:clamp(24px,4vw,34px);font-weight:800;margin:6px 0 16px}
+.mehead .face{font-size:64px;line-height:1;width:72px;height:72px}
+.gcards{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:16px}
+.gcard{background:var(--card);color:var(--dark);border-radius:24px;padding:16px 18px;border-top:8px solid var(--c);box-shadow:0 8px 0 rgba(0,0,0,.22)}
+.gcard h3{margin:0 0 8px;font-size:24px}
+.gcard .line{display:flex;justify-content:space-between;gap:10px;font-size:18px;padding:4px 0;border-top:2px solid #eef1f7}
+.gcard .line b{font-size:20px}
+.gcard .bar{margin:6px 0 10px}
+.notyet{margin-top:16px;text-align:center;opacity:.8;font-size:17px}
 footer{text-align:center;opacity:.6;font-size:14px;margin-top:30px}
 @media (max-width:640px){
+  header{gap:8px}
+  header h1{font-size:28px}
+  header .btn{min-width:52px;min-height:52px;padding:0 10px}
+  header .btn.avme{width:52px}
+  header .btn .big{font-size:24px}
+  .whobar .chip{flex:1;padding:0 12px;font-size:20px}
   .row{grid-template-columns:44px 1fr 64px 64px;}
   .row .wp{grid-column:2 / -1}
   .row.head .wp{display:none}
@@ -70,13 +90,13 @@ footer{text-align:center;opacity:.6;font-size:14px;margin-top:30px}
 <div class="wrap">
   <header>
     <a class="btn" href="../" aria-label="Home"><span class="big">🏠</span></a>
-    <h1>🏆 Family Stats</h1>
+    <h1>🏆 Leaderboard</h1>
     <button class="btn avme" id="myAv" aria-label="My avatar" title="Change my avatar" hidden></button>
     <button class="btn" id="refresh" aria-label="Refresh"><span class="big">🔄</span></button>
   </header>
   <p class="note">Card &amp; board games played while signed in. Computer players don't count.</p>
   <div id="out"><div class="msg">⏳ Loading…</div></div>
-  <footer>Stats come from 🐉 Chinese Patience, ♦️ Casino, 🃏 Yaniv, 🂭 Pinochle and 🏢 Tile Tycoon.</footer>
+  <footer id="foot"></footer>
 </div>
 
 <script src="../pinochle/vendor/supabase.js"></script>
@@ -87,14 +107,22 @@ import { avatarHTML, wantAvatars, onAvatars, openAvatarBuilder } from '../pinoch
 // Each card/board game with stats. `fn` is the game's public leaderboard function (see <folder>/supabase/*.sql).
 // To add a game: give it a <name>_leaderboard() that returns [{ id, name, games, wins, winPct, ... }] and list it here.
 const GAMES = [
-  { key: 'chinesepatience', fn: 'chinese_patience_leaderboard', name: 'Chinese Patience', emoji: '🐉', color: '#c92a2a' },
-  { key: 'casino',     fn: 'casino_leaderboard',     name: 'Casino',      emoji: '♦️', color: '#14774a' },
-  { key: 'yaniv',      fn: 'yaniv_leaderboard',      name: 'Yaniv',       emoji: '🃏', color: '#e8590c' },
-  { key: 'pinochle',   fn: 'pinochle_leaderboard',   name: 'Pinochle',    emoji: '🂭', color: '#1f7a4d' },
-  { key: 'tiletycoon', fn: 'tiletycoon_leaderboard', name: 'Tile Tycoon', emoji: '🏢', color: '#4c6ef5' },
-  { key: 'mindmatch',  fn: 'mind_match_leaderboard',  name: 'Mind Match',  emoji: '🧠', color: '#7048e8' },
-  { key: 'ctf',        fn: 'capture_the_flag_leaderboard', name: 'Capture the Flag', emoji: '🚩', color: '#2f9e44' },
-  { key: 'letterlists', fn: 'letter_lists_leaderboard', name: 'Letter Lists', emoji: '📝', color: '#1098ad' },
+  { key: 'casino',     fn: 'casino_leaderboard',     name: 'Casino',      emoji: '♦️', color: '#14774a',
+    extras: [['spades', '♠️ Spades taken'], ['builds', '🧱 Builds']] },
+  { key: 'chinesepatience', fn: 'chinese_patience_leaderboard', name: 'Chinese Patience', emoji: '🐉', color: '#c92a2a',
+    extras: [['loaded', '📦 Cards loaded on others']] },
+  { key: 'pinochle',   fn: 'pinochle_leaderboard',   name: 'Pinochle',    emoji: '🂭', color: '#1f7a4d',
+    extras: [['bestBid', '🔨 Biggest bid made'], ['money', '💵 Money won', (v) => cents(v)]] },
+  { key: 'yaniv',      fn: 'yaniv_leaderboard',      name: 'Yaniv',       emoji: '🃏', color: '#e8590c',
+    extras: [['yanivs', '📣 Yanivs called'], ['assafs', '🫵 Times caught (Assaf)']] },
+  { key: 'ctf',        fn: 'capture_the_flag_leaderboard', name: 'Capture the Flag', emoji: '🚩', color: '#2f9e44',
+    extras: [['flags', '🚩 Flags captured'], ['knockouts', '⚔️ Knock-outs']] },
+  { key: 'letterlists', fn: 'letter_lists_leaderboard', name: 'Letter Lists', emoji: '📝', color: '#1098ad',
+    extras: [['answers', '📝 Good answers'], ['unique', '✨ Answers nobody else had'], ['bestRound', '⭐ Best round']] },
+  { key: 'mindmatch',  fn: 'mind_match_leaderboard',  name: 'Mind Match',  emoji: '🧠', color: '#7048e8',
+    extras: [['matches', '🧠 Picture matches'], ['perfect', '💯 Perfect rounds']] },
+  { key: 'tiletycoon', fn: 'tiletycoon_leaderboard', name: 'Tile Tycoon', emoji: '🏢', color: '#4c6ef5',
+    extras: [['bestCash', '💰 Richest finish', (v) => dollars(v)], ['mergers', '🤝 Mergers']] },
 ];
 const MIN_FOR_PCT = 5; // games needed before a win % can earn the "best win rate" trophy
 
@@ -105,7 +133,9 @@ const cents = (m) => `${m < 0 ? '−' : ''}$${Math.abs(m).toFixed(2)}`;
 const dollars = (m) => '$' + Math.round(m).toLocaleString();
 let me = account.user?.id || null;
 
-const view = { game: 'all', sort: 'wins' };
+const WHO_KEY = 'jamesGames.leaderboardWho';
+const view = { game: 'all', sort: 'wins', who: localStorage.getItem(WHO_KEY) === 'me' ? 'me' : 'all' };
+$('foot').textContent = 'Stats come from ' + GAMES.map((g) => g.emoji + ' ' + g.name).join(', ') + '.';
 let players = [];   // [{ id, name, all: {games, wins}, yaniv: {...summary}, pinochle: {...}, tiletycoon: {...} }]
 let missing = [];   // games whose stats could not be loaded
 
@@ -154,7 +184,7 @@ function top(value, { min = 1 } = {}) {
   return best >= min ? { best, who } : null;
 }
 
-function awards() {
+function awardList() {
   const list = [
     { ico: '🎮', what: 'Most games played', c: '#ffb703', t: top((p) => p.all.games), fmt: (v) => `${v} games` },
     { ico: '🏆', what: 'Most wins', c: '#ffd43b', t: top((p) => p.all.wins), fmt: (v) => `${v} wins` },
@@ -174,7 +204,10 @@ function awards() {
     { ico: '📝', what: 'Most good answers (Letter Lists)', c: '#1098ad', t: top((p) => num(p.letterlists?.answers)), fmt: (v) => `${v} answers` },
     { ico: '🧱', what: 'Most Casino builds', c: '#14774a', t: top((p) => num(p.casino?.builds)), fmt: (v) => `${v} builds` },
   ];
-  return list.filter((a) => a.t).map((a) => {
+  return list.filter((a) => a.t);
+}
+function awards(onlyMine) {
+  return awardList().filter((a) => !onlyMine || a.t.who.some((p) => p.id === me)).map((a) => {
     const mine = a.t.who.some((p) => p.id === me);
     return `<div class="award${mine ? ' me' : ''}" style="--c:${a.c}"><div class="ico">${a.ico}</div><div>
       <div class="what">${a.what}</div>
@@ -208,17 +241,56 @@ function board() {
   }).join('');
 }
 
+// Where a player stands for one game (or 'all'): 1 = most wins. Ties share a place.
+function rankOf(p, game) {
+  const w = stat(p, game, 'wins'), wp = pct(w, stat(p, game, 'games'));
+  const field = players.filter((q) => stat(q, game, 'games') > 0);
+  const ahead = field.filter((q) => { const qw = stat(q, game, 'wins'); return qw > w || (qw === w && pct(qw, stat(q, game, 'games')) > wp); }).length;
+  return { place: ahead + 1, of: field.length };
+}
+const placeTxt = (r) => `${['🥇', '🥈', '🥉'][r.place - 1] || '#' + r.place} of ${r.of}`;
+
+function meView() {
+  if (!account.user) return '<div class="msg">🔑 Sign in inside any card or board game (same name and PIN everywhere), then come back to see your own stats.</div>';
+  const p = players.find((x) => x.id === me);
+  if (!p) return `<div class="mehead"><span class="face">${avatarHTML(me, '🙂', '100%')}</span>${esc(account.user.name)}</div>
+    <div class="msg">You haven't finished a game while signed in yet. Go play! 🎲</div>`;
+  const mine = awards(true);
+  const nTroph = awardList().filter((a) => a.t.who.some((q) => q.id === me)).length;
+  const played = GAMES.filter((g) => num(p[g.key]?.games)).sort((a, b) => num(p[b.key].games) - num(p[a.key].games));
+  const notYet = GAMES.filter((g) => !num(p[g.key]?.games) && !missing.includes(g));
+  const tile = (ico, big, lab) => `<div class="tile"><div class="ico">${ico}</div><div class="big">${big}</div><div class="lab">${lab}</div></div>`;
+  const cards = played.map((g) => {
+    const s2 = p[g.key], G = num(s2.games), W = num(s2.wins), P = pct(W, G);
+    const extras = (g.extras || []).filter(([f]) => s2[f] != null && num(s2[f]) !== 0)
+      .map(([f, lab, fmt]) => `<div class="line"><span>${lab}</span><b>${fmt ? fmt(num(s2[f])) : num(s2[f])}</b></div>`).join('');
+    return `<div class="gcard" style="--c:${g.color}"><h3>${g.emoji} ${esc(g.name)}</h3>
+      <div class="line"><span>🏆 Wins</span><b>${W} of ${G}</b></div>
+      <div class="line"><span>🎯 Win rate</span><b>${Math.round(P)}%</b></div><div class="bar"><i style="width:${P.toFixed(1)}%"></i></div>
+      <div class="line"><span>📋 Place</span><b>${placeTxt(rankOf(p, g.key))}</b></div>${extras}</div>`;
+  }).join('');
+  return `<div class="mehead"><span class="face">${avatarHTML(me, '🙂', '100%')}</span>${esc(p.name)}</div>
+    <div class="tiles">${tile('🎮', p.all.games, 'games played')}${tile('🏆', p.all.wins, 'wins')}${tile('🎯', Math.round(pct(p.all.wins, p.all.games)) + '%', 'win rate')}${tile('📋', placeTxt(rankOf(p, 'all')), 'place (most wins)')}${tile('🏅', nTroph, nTroph === 1 ? 'trophy' : 'trophies')}${tile('🎲', played.length, played.length === 1 ? 'game played' : 'different games')}</div>
+    <h2>🏅 My trophies</h2>
+    ${mine ? `<div class="awards">${mine}</div>` : '<div class="msg">No trophies yet. Keep playing! 💪</div>'}
+    <h2>🎲 My games</h2>
+    <div class="gcards">${cards}</div>
+    ${notYet.length ? `<p class="notyet">Not played yet: ${notYet.map((g) => g.emoji + ' ' + esc(g.name)).join(' · ')}</p>` : ''}`;
+}
+
 function render() {
+  const whoChips = `<div class="whobar"><button class="chip${view.who === 'all' ? ' on' : ''}" data-g="who" data-v="all">🏆 Everyone</button><button class="chip${view.who === 'me' ? ' on' : ''}" data-g="who" data-v="me">🙂 Just me</button></div>`;
+  const warn = missing.length ? `<div class="msg" style="margin-bottom:14px">⚠️ Couldn't load ${missing.map((g) => g.emoji + ' ' + g.name).join(', ')} right now.</div>` : '';
+  if (view.who === 'me') { $('out').innerHTML = whoChips + warn + meView(); return; }
   if (!players.length) {
-    $('out').innerHTML = '<div class="msg">Nobody has finished a game while signed in yet. Sign in inside a card game and play! 🎲</div>';
+    $('out').innerHTML = whoChips + '<div class="msg">Nobody has finished a game while signed in yet. Sign in inside a card game and play! 🎲</div>';
     return;
   }
   const chip = (group, val, label) => `<button class="chip${view[group] === val ? ' on' : ''}" data-g="${group}" data-v="${val}">${label}</button>`;
-  $('out').innerHTML = `
-    ${missing.length ? `<div class="msg" style="margin-bottom:14px">⚠️ Couldn't load ${missing.map((g) => g.emoji + ' ' + g.name).join(', ')} right now.</div>` : ''}
+  $('out').innerHTML = `${whoChips}${warn}
     <h2>🌟 Trophies</h2>
     <div class="awards">${awards()}</div>
-    <h2>📋 Leaderboard</h2>
+    <h2>📋 Standings</h2>
     <div class="chips">${chip('game', 'all', '🎲 All')}${GAMES.map((g) => chip('game', g.key, `${g.emoji} ${g.name}`)).join('')}</div>
     <div class="chips"><span class="chiplabel">Sort:</span>${chip('sort', 'wins', '🏆 Wins')}${chip('sort', 'games', '🎮 Games')}${chip('sort', 'pct', '🎯 Win %')}</div>
     <div class="board">${board()}</div>`;
@@ -228,6 +300,7 @@ $('out').addEventListener('click', (e) => {
   const b = e.target.closest('.chip');
   if (!b) return;
   view[b.dataset.g] = b.dataset.v;
+  if (b.dataset.g === 'who') try { localStorage.setItem(WHO_KEY, b.dataset.v); } catch (x) { /* */ }
   render();
 });
 $('refresh').onclick = load;
