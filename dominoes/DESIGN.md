@@ -31,6 +31,8 @@ A pulsing yellow ring with an arrow always shows **where the next domino will go
 
 - **Tap a domino** to move the arrow there and keep building from it. Building from the middle of a run creates a **branch**.
 - **➕ New line** clears the arrow. The next tap starts a separate run wherever you tap.
+- **📍 Back** (the yellow button at the top of the camera buttons) flies the camera to the arrow, so you can carry on building after looking around. It turns the camera to look along the run, and looks down more steeply past tall tricks so they don't hide the arrow. If there's no arrow (after **➕ New line**), it goes to the last domino you placed and continues from there.
+- **On a computer:** arrow keys / W A S D slide the view, Q / E turn, + / − zoom, F is the same as 📍, right-drag turns, and the scroll wheel zooms.
 
 ### Build tools
 | Tool | What happens |
@@ -87,6 +89,7 @@ The color button in the toolbar always shows the current pattern.
    - 🎳 **Ball**: a ball rolls in and bumps the domino
    - 🚗 **Car**: a toy car drives in (*vroom*)
 3. **Tap a domino.** The run falls from there. You can tap several runs to start them all.
+   **🎯 Start** (the yellow button on the right) flies to the first domino of a run. With several runs, each tap goes to the next one ("Start 2 of 3"). Switching to Play does this automatically if no first domino is on screen.
 4. **Speed:** 🐢 slow-motion, 🚶 normal, 🐇 fast.
 5. **🎬 Director camera** (on by default): the camera finds the falling wave and films it from a good three-quarter angle, zooming out when the wave spreads (splits, walls). If a kid drags the camera around during the show, the director steps aside and a bouncing **🎬 Back to the show** button appears. One tap and the camera flies back to the action. The 🎥 button does the same.
 6. When everything stops, you get a **🎉 "Amazing! 241 dominoes fell down!"** card with confetti and a cheer, plus buttons: **Watch again**, **📸 Photo** and **Build more**.

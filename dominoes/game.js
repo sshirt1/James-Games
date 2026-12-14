@@ -324,7 +324,8 @@ function setEnd(id) { endId = id; }
 function exitOf(p) {
   if (p.type === 'domino') return { x: p.x, y: p.y, z: p.z, yaw: p.yaw };
   const [fx, fz] = fwdOf(p.yaw);
-  const half = isProp(p) ? PROP_HALF : 0.475;
+  // towers and pyramids overhang their footprint a little, so start the next domino clear of them
+  const half = isProp(p) ? PROP_HALF : isStruct(p) ? 0.8 : 0.475;
   const o = half + 0.35 - D;
   return { x: p.x + fx * o, y: 0, z: p.z + fz * o, yaw: p.yaw };
 }
@@ -1179,6 +1180,7 @@ let stroke = null;
 
 canvas.addEventListener('pointerdown', (e) => {
   sfx.unlock();
+  camFly = null;
   canvas.setPointerCapture(e.pointerId);
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (e.button === 2) { gesture = { kind: 'orbit', x: e.clientX, y: e.clientY }; return; }
@@ -1233,7 +1235,7 @@ function endPointer(e) {
 canvas.addEventListener('pointerup', endPointer);
 canvas.addEventListener('pointercancel', endPointer);
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
-canvas.addEventListener('wheel', (e) => { e.preventDefault(); userMovedCamera(); cam.dist = clamp(cam.dist * Math.exp(e.deltaY * 0.0015), 4, 140); }, { passive: false });
+canvas.addEventListener('wheel', (e) => { e.preventDefault(); camFly = null; userMovedCamera(); cam.dist = clamp(cam.dist * Math.exp(e.deltaY * 0.0015), 4, 140); }, { passive: false });
 document.addEventListener('gesturestart', (e) => e.preventDefault());
 document.addEventListener('dblclick', (e) => e.preventDefault());
 
@@ -1403,7 +1405,11 @@ function setMode(m) {
   }
   updateRoots();
   updateCount();
+  refreshFindBtn(); findIdx = -1;
+  // going to Play: if no first domino is on screen, fly to it
+  if (m === 'play') { findSpot(true); if (camFly) $('#findBtn').classList.add('pulse'); }
 }
+$('#findBtn').addEventListener('animationend', () => $('#findBtn').classList.remove('pulse'));
 $$('#modeSwitch button').forEach((b) => b.addEventListener('click', () => { sfx.unlock(); sfx.blip(); setMode(b.dataset.mode); }));
 
 $$('#buildBar [data-tool]').forEach((b) => b.addEventListener('click', () => {
@@ -1465,6 +1471,89 @@ $('#viewBtn').addEventListener('click', () => {
   if (mode === 'play' && showRunning()) { if (!follow) $('#followBtn').click(); engageDirector(); showHint('Best seat for the show 🎬', 1500); return; }
   viewIdx = (viewIdx + 1) % VIEWS.length; camAnim.pitch = VIEWS[viewIdx]; showHint(['Normal view 🎥', 'Top view (great for drawing!) 🗺️', 'Low view (watch them fall!) 👀'][viewIdx], 1600); });
 const camAnim = { yaw: 0, zoom: 1, pitch: null };
+
+// ---- 📍 find button: jump the camera back to where you are building (Build),
+// or to the first domino to knock over (Play). Repeated taps in Play cycle runs.
+let camFly = null, findIdx = -1;
+function flyTo(x, z, dist = 15, pitch = 0.85) { camFly = { tx: x, tz: z, dist, pitch }; camAnim.pitch = null; }
+// turn to look along a run (from behind and a bit to one side), choosing the side
+// closer to where the camera already is so it never spins all the way round
+function faceAlong(yaw) {
+  const a = yaw - Math.PI + 0.55, b = yaw - Math.PI - 0.55;
+  const da = angDiff(cam.yaw, a), db = angDiff(cam.yaw, b);
+  camAnim.yaw = Math.abs(da) < Math.abs(db) ? da : db;
+}
+function lastDomino() {
+  let best = null;
+  for (const p of pieces.values()) if (p.type === 'domino' && (!best || p.id > best.id)) best = p;
+  return best;
+}
+function startDominoes() {
+  return roots.map((m) => pieces.get(m.userData.id)).filter((p) => p && !p._st);
+}
+function onScreen(x, y, z) {
+  vA.set(x, y, z).project(camera);
+  return Math.abs(vA.x) < 0.85 && Math.abs(vA.y) < 0.8 && vA.z < 1;
+}
+function findSpot(auto = false) {
+  if (mode === 'build') {
+    let end = getEnd();
+    if (!end) { end = lastDomino(); if (!end) { if (!auto) showHint('Tap the ground to start building! ☝️', 2000); return; } setEnd(end.id); }
+    const s = nextSpot(end);
+    const [fx, fz] = fwdOf(s.yaw);
+    // look down more steeply past tall tricks (towers, pyramids, props) so they don't hide the ring
+    const tall = end.type !== 'domino' && end.type !== 'block';
+    flyTo(s.x + fx * 1.5, s.z + fz * 1.5, Math.min(Math.max(cam.dist, 10), 16), tall ? 1.2 : 0.95);
+    faceAlong(s.yaw);
+    if (!auto) showHint('Here\'s where you left off! 📍', 1600);
+    return;
+  }
+  if (showRunning()) { if (!follow) $('#followBtn').click(); engageDirector(); showHint('Best seat for the show 🎬', 1500); return; }
+  const starts = startDominoes();
+  if (!starts.length) {
+    if (!auto) showHint(pieces.size ? 'Tap ⬆️ Stand up to set them up again!' : 'Build some dominoes first! 🔨', 2200);
+    return;
+  }
+  if (auto && starts.some((p) => onScreen(p.x, p.y + 0.5, p.z))) return;
+  findIdx = (findIdx + 1) % starts.length;
+  const p = starts[findIdx];
+  const [fx, fz] = fwdOf(p.yaw);
+  // center the view just past the first domino, so the start of the run is in view
+  flyTo(p.x + fx * 3, p.z + fz * 3, 13, 0.8);
+  faceAlong(p.yaw);
+  showHint(starts.length > 1 ? `Start ${findIdx + 1} of ${starts.length}: tap it! 👇` : 'Here\'s the first domino. Tap it! 👇', 2200);
+}
+function refreshFindBtn() {
+  $('#findIcon').textContent = mode === 'build' ? '📍' : '🎯';
+  $('#findLbl').textContent = mode === 'build' ? 'Back' : 'Start';
+  $('#findBtn').title = mode === 'build' ? 'Go to where you\'re building (F)' : 'Go to the first domino (F)';
+}
+$('#findBtn').addEventListener('click', () => { sfx.unlock(); sfx.blip(); findSpot(); });
+
+// keyboard, for computers: arrows/WASD slide, Q/E turn, +/- zoom, F find
+const keys = new Set();
+addEventListener('keydown', (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const k = e.key.toLowerCase();
+  if (k === 'f' || k === 'home') { findSpot(); e.preventDefault(); return; }
+  if (k === 'q') { userMovedCamera(); camAnim.yaw += 0.4; return; }
+  if (k === 'e') { userMovedCamera(); camAnim.yaw -= 0.4; return; }
+  if (k === '+' || k === '=') { userMovedCamera(); camAnim.zoom *= 0.8; return; }
+  if (k === '-' || k === '_') { userMovedCamera(); camAnim.zoom *= 1.25; return; }
+  if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'w', 'a', 's', 'd'].includes(k)) { keys.add(k); camFly = null; userMovedCamera(); e.preventDefault(); }
+});
+addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
+addEventListener('blur', () => keys.clear());
+function keyPan(dt) {
+  if (!keys.size) return;
+  const sp = 900 * dt;
+  let dx = 0, dy = 0;
+  if (keys.has('arrowleft') || keys.has('a')) dx += sp;
+  if (keys.has('arrowright') || keys.has('d')) dx -= sp;
+  if (keys.has('arrowup') || keys.has('w')) dy += sp;
+  if (keys.has('arrowdown') || keys.has('s')) dy -= sp;
+  panBy(dx, dy);
+}
 
 // sheets
 function openSheet(sel) { $(sel).classList.add('open'); }
@@ -1761,10 +1850,17 @@ function frame(now) {
 }
 
 function updateCamera(dt, now) {
+  if (camFly) {
+    const k = Math.min(1, dt * 4.5);
+    cam.tx += (camFly.tx - cam.tx) * k; cam.tz += (camFly.tz - cam.tz) * k;
+    cam.dist += (camFly.dist - cam.dist) * k; cam.pitch += (camFly.pitch - cam.pitch) * k;
+    if (Math.hypot(camFly.tx - cam.tx, camFly.tz - cam.tz) < 0.02 && Math.abs(camFly.dist - cam.dist) < 0.05) camFly = null;
+  }
   // smooth button-driven moves
   if (Math.abs(camAnim.yaw) > 0.001) { const s = camAnim.yaw * Math.min(1, dt * 8); cam.yaw += s; camAnim.yaw -= s; }
   if (Math.abs(camAnim.zoom - 1) > 0.001) { const f = Math.pow(camAnim.zoom, Math.min(1, dt * 8)); cam.dist = clamp(cam.dist * f, 4, 140); camAnim.zoom /= f; }
   if (camAnim.pitch !== null) { cam.pitch += (camAnim.pitch - cam.pitch) * Math.min(1, dt * 6); if (Math.abs(camAnim.pitch - cam.pitch) < 0.002) camAnim.pitch = null; }
+  keyPan(dt);
   if (mode === 'play' && follow && !director.paused && !rewind) directCamera(dt);
   placeCamera();
 }
@@ -1867,7 +1963,7 @@ updateCount();
 requestAnimationFrame(frame);
 
 // handy for testing in a browser console
-window.__domino = { refreshRoom() { occDirty = true; }, pieces, buildExample, setMode, placeRow, placeStunt, launchStarter, setReal, saveBuild, takePhoto, get simTime() { return simTime; }, get fallen() { return fallen; }, cam, director, perf };
+window.__domino = { refreshRoom() { occDirty = true; }, pieces, buildExample, setMode, placeRow, placeStunt, launchStarter, setReal, saveBuild, takePhoto, get simTime() { return simTime; }, get fallen() { return fallen; }, cam, director, perf, findSpot, get camFly() { return camFly; }, get endId() { return endId; }, endMarker };
 
 // works offline and from the Home Screen when served as a website
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
