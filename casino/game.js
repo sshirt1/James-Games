@@ -3,6 +3,9 @@
 // connect to it over PeerJS (like Pinochle and Tile Tycoon). Sign-in uses the same family accounts.
 import { NetHost, NetClient, createPeer, randomCode, hostPeerId } from './net.js';
 import { account, signIn, signOut, verify, supabaseClient as sb } from '../pinochle/js/account.js';
+import { avatarHTML, wantAvatars, onAvatars, openAvatarBuilder } from '../pinochle/js/avatar.js';
+// Camera and microphone: Pinochle's peer-to-peer Media class (each person calls every other person), as in Yaniv.
+import { Media } from '../pinochle/js/media.js';
 
 const E = window.CasinoEngine;
 const KEY = 'casino.v1', ONLINE_KEY = 'casino.online.v1', SETUP_KEY = 'casino.setup';
@@ -52,6 +55,8 @@ const canAct = () => !!S && S.phase === 'play' && !S.preview && S.turn === mySea
 const side = (k) => E.sideOf(S, k);
 const colorOf = (k) => SEAT_COLORS[S.n === 4 ? k % 2 : k];
 const pIcon = (p) => (p.ai ? '🤖' : p.away ? '💤' : '🙂');
+// The player's avatar from their family account, or the emoji above.
+const pAvatar = (p) => (p.ai || p.away ? pIcon(p) : avatarHTML(p.userId, pIcon(p)));
 function sideName(i) {
   const ks = S.players.map((_, k) => k).filter((k) => side(k) === i);
   return ks.map((k) => (k === mySeat() ? 'You' : S.players[k].name)).join(' & ');
@@ -100,7 +105,7 @@ function nextHand() {
 }
 
 /* ───────── online: host ───────── */
-function lobbySeat(extra) { return { name: 'Player', host: false, token: null, userId: null, ...extra }; }
+function lobbySeat(extra) { return { name: 'Player', host: false, token: null, userId: null, peerId: null, cam: false, mic: false, ...extra }; }
 function shiftConns(from, delta) { for (const [c, s] of NET.net.conns) if (s >= from) NET.net.conns.set(c, s + delta); }
 
 async function hostGame(resume) {
@@ -119,12 +124,17 @@ async function hostGame(resume) {
     leaveOnline(true);
     Object.assign(NET, { mode: 'host', code, peer, msg: '', lost: false, seat: 0 });
     NET.net = new NetHost(peer, code, { onJoin: hostOnJoin, onJoined: () => pump(), onMessage: hostOnMessage, onLeave: hostOnLeave });
+    setupMedia(peer);
     if (resume) {
       S = resume; NET.lobby = null;
-      S.players.forEach((p, k) => { if (k !== 0 && p.remote) p.away = true; });
+      S.players.forEach((p, k) => {
+        Object.assign(p, { cam: false, mic: false });
+        if (k === 0) p.peerId = peer.id;
+        else if (p.remote) Object.assign(p, { away: true, peerId: null });
+      });
     } else {
       S = null; NET.target = setup.target || 21;
-      NET.lobby = [lobbySeat({ name: myName(), host: true, token: myToken, userId: account.user?.id || null })];
+      NET.lobby = [lobbySeat({ name: myName(), host: true, token: myToken, userId: account.user?.id || null, peerId: peer.id })];
     }
     ui = null; setURL({ host: code });
     pump();
@@ -142,12 +152,12 @@ function hostOnJoin(conn, msg) {
     const L = NET.lobby;
     let i = L.findIndex((x) => token && x.token === token && !x.host);
     if (i < 0) { if (L.length >= MAX_PLAYERS) return { error: 'This room is full (4 players).' }; L.push(null); i = L.length - 1; }
-    L[i] = lobbySeat({ name, token, userId });
+    L[i] = lobbySeat({ name, token, userId, peerId: conn.peer });
     return { seat: i };
   }
   const k = S.players.findIndex((p) => token && p.token === token && p.remote);
   if (k < 0) return { error: 'This game has already started. Ask the host to start a new one.' };
-  Object.assign(S.players[k], { name, userId: userId || S.players[k].userId, away: false });
+  Object.assign(S.players[k], { name, userId: userId || S.players[k].userId, away: false, peerId: conn.peer, cam: false, mic: false });
   S.log.push(`${name} is back!`);
   return { seat: k };
 }
@@ -155,6 +165,10 @@ function hostOnJoin(conn, msg) {
 function hostOnMessage(seat, msg, conn) {
   if (msg.t === 'move') { const err = applyMove(seat, msg.mv); if (err) NET.net.sendConn(conn, { t: 'error', error: err }); }
   else if (msg.t === 'next') nextHand();
+  else if (msg.t === 'media') {
+    const x = S ? S.players[seat] : NET.lobby?.[seat];
+    if (x) { x.cam = !!msg.cam; x.mic = !!msg.mic; pump(); }
+  }
 }
 
 function hostOnLeave(seat) {
@@ -164,7 +178,7 @@ function hostOnLeave(seat) {
     pump(); return;
   }
   const p = S.players[seat]; if (!p) return;
-  p.away = true;
+  Object.assign(p, { away: true, peerId: null, cam: false, mic: false });
   S.log.push(`${p.name} left. The computer plays for them until they come back.`);
   pump();
 }
@@ -173,13 +187,13 @@ function startOnline() {
   const L = NET.lobby;
   if (L.length < 2) { toast('Wait for someone to join.'); return; }
   S = E.newGame({ players: L.map((x) => ({ name: x.name, ai: null })), target: NET.target });
-  S.players.forEach((p, k) => Object.assign(p, { token: L[k].token, userId: L[k].userId, away: false, remote: !L[k].host }));
+  S.players.forEach((p, k) => Object.assign(p, { token: L[k].token, userId: L[k].userId, peerId: L[k].peerId, cam: L[k].cam, mic: L[k].mic, away: false, remote: !L[k].host }));
   S.online = { code: NET.code };
   NET.lobby = null; sel = { card: null, items: [] };
   pump();
 }
 function backToLobby() {
-  NET.lobby = S.players.filter((p, k) => k === 0 || !p.away).map((p, k) => lobbySeat({ name: p.name, host: k === 0, token: p.token, userId: p.userId }));
+  NET.lobby = S.players.filter((p, k) => k === 0 || !p.away).map((p, k) => lobbySeat({ name: p.name, host: k === 0, token: p.token, userId: p.userId, peerId: p.peerId, cam: !!p.cam, mic: !!p.mic }));
   // Connections keep their old seat numbers; put them back in order.
   const order = S.players.map((p, k) => k).filter((k) => k === 0 || !S.players[k].away);
   for (const [c, s] of NET.net.conns) { const i = order.indexOf(s); if (i >= 0) NET.net.conns.set(c, i); else c.close(); }
@@ -200,7 +214,7 @@ function broadcast() {
   if (NET.mode !== 'host' || !NET.net) return;
   if (S) NET.net.broadcast((seat) => ({ t: 'state', seat, S: viewFor(seat), code: NET.code }));
   else if (NET.lobby) {
-    const l = NET.lobby.map(({ name, host }) => ({ name, host }));
+    const l = NET.lobby.map(({ name, host, userId, peerId, cam, mic }) => ({ name, host, userId, peerId, cam, mic }));
     NET.net.broadcast((seat) => ({ t: 'lobby', seat, lobby: l, target: NET.target, code: NET.code }));
   }
 }
@@ -222,6 +236,7 @@ async function joinGame(code) {
     await client.connect();
     leaveOnline(true);
     Object.assign(NET, { mode: 'client', code, peer, net: client, msg: '', lost: false, seat: 0 });
+    setupMedia(peer);
     setURL({ join: code });
     ui = null;
   } catch (e) {
@@ -261,6 +276,10 @@ function clientOnMessage(msg) {
 
 function leaveOnline(quiet) {
   clearTimeout(timer);
+  if (NET.media) {
+    mediaWant = quiet && (NET.media.cam || NET.media.mic) ? { cam: NET.media.cam, mic: NET.media.mic } : null;
+    NET.media.stopAll(); NET.media = null;
+  }
   try { NET.net?.close(); } catch (e) { /* */ }
   try { NET.peer?.destroy(); } catch (e) { /* */ }
   const was = NET.mode;
@@ -274,6 +293,72 @@ function leaveOnline(quiet) {
   ui = 'menu';
   pump();
 }
+/* ───────── online: camera and microphone (the same way as Yaniv) ───────── */
+let mediaWant = null; // camera/mic that were on before a reconnect, to turn back on
+function setupMedia(peer) {
+  NET.media = new Media(() => render());
+  NET.media.attach(peer);
+  if (mediaWant) { const w = mediaWant; mediaWant = null; NET.media.set(w).then(reportMedia, () => reportMedia()); }
+}
+// The people (not computers) at the table, with the PeerJS id to call them on.
+function mediaPeople() {
+  if (S) return S.players.map((p, k) => ({ k, peerId: !p.away && !p.ai ? p.peerId : null, cam: p.cam, mic: p.mic }));
+  return (NET.lobby || []).map((x, k) => ({ k, peerId: x.peerId, cam: x.cam, mic: x.mic }));
+}
+function reportMedia() {
+  const cam = !!NET.media?.cam, mic = !!NET.media?.mic;
+  if (NET.mode === 'client') NET.net?.send({ t: 'media', cam, mic });
+  else if (NET.mode === 'host') { const x = S ? S.players[NET.seat] : NET.lobby?.[NET.seat]; if (x) { x.cam = cam; x.mic = mic; } pump(); }
+  render();
+}
+// Taps are done one after another, so tapping 🎤 and 📷 quickly can't undo each other.
+let mediaQueue = Promise.resolve();
+function toggleMedia(kind) {
+  mediaQueue = mediaQueue.then(async () => {
+    const m = NET.media; if (!m) return;
+    try { await m.set({ cam: m.cam, mic: m.mic, [kind]: !m[kind] }); } catch (e) { toast(e.message); }
+    if (NET.media === m) reportMedia();
+  });
+  return mediaQueue;
+}
+// Puts each person's camera picture where their avatar is (any element with data-vid="<seat>"),
+// and plays everyone's sound through hidden <audio> elements.
+const vids = new Map(); // seat -> <video>
+function renderMedia() {
+  const m = NET.media, people = online() && m ? mediaPeople() : [];
+  if (m) m.setTargets(people.map((x) => x.peerId).filter(Boolean));
+  const me = S ? mySeat() : NET.seat;
+  for (const x of people) {
+    const mine = x.k === me;
+    const stream = mine ? (m.cam ? m.local : null) : (x.cam && x.peerId ? m.remote.get(x.peerId) : null);
+    const spot = stream && stream.getVideoTracks().length ? document.querySelector(`[data-vid="${x.k}"]`) : null;
+    let v = vids.get(x.k);
+    if (!spot) { if (v) { v.parentElement?.classList.remove('has-video'); v.srcObject = null; v.remove(); vids.delete(x.k); } continue; }
+    if (!v) { v = document.createElement('video'); v.autoplay = true; v.muted = true; v.playsInline = true; v.setAttribute('playsinline', ''); v.className = 'cam'; vids.set(x.k, v); }
+    v.classList.toggle('mirror', mine);
+    if (v.srcObject !== stream) v.srcObject = stream;
+    if (v.parentElement !== spot) { v.parentElement?.classList.remove('has-video'); spot.append(v); spot.classList.add('has-video'); }
+    v.play().catch(() => {});
+  }
+  for (const [k, v] of vids) if (!people.some((x) => x.k === k)) { v.parentElement?.classList.remove('has-video'); v.srcObject = null; v.remove(); vids.delete(k); }
+  const box = $('audio');
+  const want = new Map(m ? [...m.remote].filter(([id, st]) => st.getAudioTracks().length && people.some((x) => x.peerId === id && x.mic)) : []);
+  for (const el of [...box.children]) { if (!want.has(el.dataset.peer) || el.srcObject !== want.get(el.dataset.peer)) el.remove(); else want.delete(el.dataset.peer); }
+  for (const [id, stream] of want) {
+    const a = document.createElement('audio');
+    a.autoplay = true; a.setAttribute('playsinline', ''); a.dataset.peer = id; a.srcObject = stream;
+    box.append(a); a.play().catch(() => {});
+  }
+  const show = online() && !!m;
+  $('micBtn').style.display = show ? '' : 'none';
+  $('camBtn').style.display = show ? '' : 'none';
+  $('micBtn').textContent = m?.mic ? '🎤' : '🔇';
+  $('camBtn').textContent = m?.cam ? '📷' : '🚫';
+  $('micBtn').classList.toggle('on', !!m?.mic);
+  $('camBtn').classList.toggle('on', !!m?.cam);
+}
+const mediaTags = (x) => (x?.mic ? ' 🎤' : '') + (x?.cam ? ' 📷' : '');
+
 function setURL(params) {
   const u = new URL(location.href); u.search = '';
   for (const [k, v] of Object.entries(params)) u.searchParams.set(k, v);
@@ -442,7 +527,7 @@ function seatHTML(k, isMe) {
   const tag = S.n === 4 ? `<span class="tm" style="background:${colorOf(k)}">${me != null && side(k) === side(me) && k !== me ? '🤝 partner' : `Team ${side(k) + 1}`}</span>` : '';
   const lv = p.ai ? ` <span class="soft lvl" style="font-size:13px">${LV[p.ai].icon} ${LV[p.ai].label}</span>` : p.away ? ' <span class="soft lvl" style="font-size:13px">(away)</span>' : '';
   const backs = isMe ? '' : `<div class="backs" title="Cards in hand">${(S.hands[k] || []).map(() => '<i></i>').join('')}</div>`;
-  return `<div class="seat ${cur ? 'cur' : ''}" style="${S.n === 4 ? `border-left:6px solid ${colorOf(k)}` : ''}"><div class="top"><span>${isMe ? '🙂' : pIcon(p)}</span><span class="nm">${esc(isMe ? 'You' : p.name)}${lv}</span>${tag}${backs}<span class="sc" title="Score">${S.scores[side(k)]} pts</span></div>${sideChips(side(k))}</div>`;
+  return `<div class="seat ${cur ? 'cur' : ''}" style="${S.n === 4 ? `border-left:6px solid ${colorOf(k)}` : ''}"><div class="top"><span class="av" data-vid="${k}">${pAvatar(p)}</span><span class="nm">${esc(isMe ? 'You' : p.name)}${lv}</span>${online() && (p.mic || p.cam) ? `<span class="mt">${mediaTags(p).trim()}</span>` : ''}${tag}${backs}<span class="sc" title="Score">${S.scores[side(k)]} pts</span></div>${sideChips(side(k))}</div>`;
 }
 
 function sizeCards() {
@@ -456,6 +541,7 @@ function render() {
   renderTop();
   renderTable();
   renderModal();
+  renderMedia();
 }
 
 function renderTop() {
@@ -478,6 +564,7 @@ function renderTop() {
 function renderTable() {
   if (!S) { ['others', 'table', 'tableInfo', 'play', 'msg', 'actions', 'myPanel', 'hand'].forEach((id) => { $(id).innerHTML = ''; }); return; }
   const me = mySeat() ?? 0;
+  wantAvatars(S.players.map((p) => p.userId));
   const others = []; for (let i = 1; i < S.n; i++) others.push((me + i) % S.n);
   $('others').innerHTML = others.map((k) => seatHTML(k, false)).join('');
   $('myPanel').innerHTML = mySeat() != null ? seatHTML(me, true) : '';
@@ -601,7 +688,7 @@ function offlineHTML() {
 function onlineHTML() {
   return `<div class="setup"><h2>🌐 Play online</h2>
     <p>2 to 4 people, each on their own device.</p>
-    ${account.user ? `<div class="acct">🙂 Playing as <b>${esc(account.user.name)}</b> · 📊 games count in your stats</div>`
+    ${account.user ? `<div class="acct">${avatarHTML(account.user.id, '🙂')} Playing as <b>${esc(account.user.name)}</b> · 📊 games count in your stats</div>`
       : `<div class="prow"><span class="lab2">Your name</span><input data-f="name" value="${esc(form.name)}" maxlength="16" placeholder="Name"></div>`}
     <div class="row"><button class="btn go" data-a="host" ${NET.busy ? 'disabled' : ''}>🏠 Start a room</button></div>
     <p style="margin-top:18px">…or join someone's room:</p>
@@ -612,7 +699,7 @@ function onlineHTML() {
 }
 function accountHTML() {
   if (!account.enabled) return '';
-  if (account.user) return `<div class="acct">🙂 Signed in as <b>${esc(account.user.name)}</b> <button class="btn gray small" data-a="signOut">Sign out</button></div>`;
+  if (account.user) return `<div class="acct"><button class="avbtn" data-a="avatar" aria-label="Change my avatar">${avatarHTML(account.user.id, '🎨', '100%')}</button> Signed in as <b>${esc(account.user.name)}</b> <button class="btn gray small" data-a="avatar">🎨 Avatar</button> <button class="btn gray small" data-a="signOut">Sign out</button></div>`;
   if (!form.showSignIn) return `<div class="acct"><button class="btn small" data-a="showSignIn">🔑 Sign in to keep your stats</button><div class="soft" style="font-size:14px;margin-top:4px">Same name and PIN as Pinochle.</div></div>`;
   return `<div class="acct"><p style="margin:0 0 6px">🔑 Sign in with your family games account (the same one as Pinochle)</p>
     <div class="prow"><input data-f="signName" value="${esc(form.signName)}" maxlength="20" placeholder="Name"><input data-f="pin" type="password" inputmode="numeric" value="${esc(form.pin)}" placeholder="PIN"></div>
@@ -621,11 +708,13 @@ function accountHTML() {
 }
 function lobbyHTML() {
   const L = NET.lobby, host = NET.mode === 'host';
-  const rows = L.map((x, i) => `<div class="prow lob"><span style="font-size:26px">🙂</span><span class="nm2">${esc(x.name)}${x.host ? ' <span class="you">host</span>' : ''}${i === NET.seat ? ' <span class="you">you</span>' : ''}</span>${L.length === 4 ? `<span class="tm" style="background:${SEAT_COLORS[i % 2]}">Team ${i % 2 + 1}</span>` : ''}</div>`).join('');
+  wantAvatars(L.map((x) => x.userId));
+  const rows = L.map((x, i) => `<div class="prow lob"><span class="av" data-vid="${i}" style="font-size:26px">${avatarHTML(x.userId, '🙂')}</span><span class="nm2">${esc(x.name)}${x.host ? ' <span class="you">host</span>' : ''}${i === NET.seat ? ' <span class="you">you</span>' : ''}${mediaTags(x)}</span>${L.length === 4 ? `<span class="tm" style="background:${SEAT_COLORS[i % 2]}">Team ${i % 2 + 1}</span>` : ''}</div>`).join('');
   return `<h2>🌐 Room code</h2><div class="code">${esc(NET.code)}</div>
     <p>Others open <b>James Games → Casino → 🌐 Play online</b> and type this code, or open the link.</p>
     <div class="row" style="margin-top:4px"><button class="btn gray small" data-a="share">📤 Share link</button></div>
     <div style="margin:14px 0">${rows}</div>
+    ${NET.media ? `<div class="row"><button class="btn ${NET.media.mic ? 'go' : 'gray'} small" data-a="mic">${NET.media.mic ? '🎤 Mic is on' : '🔇 Turn on mic'}</button><button class="btn ${NET.media.cam ? 'go' : 'gray'} small" data-a="cam">${NET.media.cam ? '📷 Camera is on' : '📷 Turn on camera'}</button></div>` : ''}
     ${L.length === 4 ? '<p class="soft" style="font-size:15px">👥 4 players: Team 1 and Team 2. Partners sit across from each other and share cards and score.</p>' : ''}
     ${host ? `<div class="step"><span>🎯 Points to win</span>${targetSeg(NET.target, 'onlineTarget')}</div>
       <div class="row"><button class="btn go" data-a="startOnline" ${L.length < 2 ? 'disabled' : ''}>▶️ Start!</button></div>
@@ -703,6 +792,9 @@ async function act(a, v) {
     case 'next': nextHand(); return;
     case 'again': return act('startNow');
     case 'help': uiBack = ui; ui = 'help'; render(); return;
+    case 'mic': return toggleMedia('mic');
+    case 'cam': return toggleMedia('cam');
+    case 'avatar': if (await openAvatarBuilder()) render(); return;
     case 'close': ui = ui === 'help' && ['menu', 'offline', 'online'].includes(uiBack) ? uiBack : (!S && !NET.lobby ? 'menu' : null); render(); return;
     case 'go': if (v !== 'menu' && online()) { ui = 'confirmLeave'; render(); return; } ui = v; NET.msg = ''; render(); return;
     case 'continue': ui = null; pump(); return;
@@ -765,6 +857,9 @@ document.addEventListener('input', (e) => {
   else if (f) form[f] = f === 'code' ? e.target.value.toUpperCase() : e.target.value;
 });
 $('helpBtn').onclick = () => act('help');
+$('micBtn').onclick = () => act('mic');
+$('camBtn').onclick = () => act('cam');
+onAvatars(() => render());
 $('hintBtn').onclick = () => act('hint');
 $('menuBtn').onclick = () => { ui = online() ? 'confirmLeave' : 'menu'; NET.msg = ''; render(); };
 addEventListener('resize', render);
@@ -784,4 +879,4 @@ if (q.get('host') && savedOnline && savedOnline.online?.code === q.get('host') &
   pump();
 }
 verify().then(() => { render(); flushPending(); }).catch(() => {});
-window.__casino = { get S() { return S; }, set S(v) { S = v; }, pump, NET, E };
+window.__casino = { get S() { return S; }, set S(v) { S = v; }, pump, NET, E, act };

@@ -7,7 +7,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#0f5132">
 <title>Casino</title>
-<meta name="claude:search" content="Casino (Cassino) is a classic fishing card game for 2 to 4 players on iPad or the web, made for kids. Players take table cards that match their card or add up to it, make builds (including raising a build and double builds), or drop a card. Jacks, queens and kings only pair one matching card. Scoring: most cards 3, most spades 1, Big Casino (10 of diamonds) 2, Little Casino (2 of spades) 1, and 1 per ace, with no sweep points; the first to 11, 21 or 31 wins. Four players play as two teams of partners sitting across. Play offline against 1 to 3 computer players (Easy, Medium or Hard), or online with room codes where each person uses their own device. The table cards you can take light up, a hint button suggests a move, a running count shows each player's cards, spades, casinos and aces, and there is a how-to-play guide with pictures. Family accounts (name and PIN, shared with Pinochle) keep stats. Autosaves.">
+<meta name="claude:search" content="Casino (Cassino) is a classic fishing card game for 2 to 4 players on iPad or the web, made for kids. Players take table cards that match their card or add up to it, make builds (including raising a build and double builds), or drop a card. Jacks, queens and kings only pair one matching card. Scoring: most cards 3, most spades 1, Big Casino (10 of diamonds) 2, Little Casino (2 of spades) 1, and 1 per ace, with no sweep points; the first to 11, 21 or 31 wins. Four players play as two teams of partners sitting across. Play offline against 1 to 3 computer players (Easy, Medium or Hard), or online with room codes where each person uses their own device. The table cards you can take light up, a hint button suggests a move, a running count shows each player's cards, spades, casinos and aces, and there is a how-to-play guide with pictures. Family accounts (name and PIN, shared with Pinochle) keep stats. Autosaves. Online players can turn on a microphone and camera (video shows where their avatar is), and signed-in players show their family-account cartoon avatar, which they can change with the 🎨 Avatar button.">
 <link rel="icon" href="../icon-512.png">
 <link rel="apple-touch-icon" href="../icon-512.png">
 <style>
@@ -113,6 +113,13 @@ header h1{margin:0;font-size:24px;white-space:nowrap}
 .step .seg button{width:auto;height:52px;font-size:20px;box-shadow:none;background:transparent}
 .step .seg button.on{background:#ffd43b}
 .acct{background:rgba(255,255,255,.08);border-radius:14px;padding:10px;margin:8px 0}
+.seat .mt{font-size:15px;white-space:nowrap}
+.av{position:relative;display:inline-flex;align-items:center;line-height:1}
+.has-video{min-width:80px;min-height:60px}
+.has-video>:not(video.cam){visibility:hidden}
+video.cam{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:80px;height:60px;object-fit:cover;border-radius:12px;background:#000;box-shadow:0 2px 8px rgba(0,0,0,.4)}
+video.cam.mirror{transform:translate(-50%,-50%) scaleX(-1)}
+.avbtn{width:56px;height:56px;padding:0;border:3px solid rgba(255,255,255,.7);border-radius:50%;background:rgba(255,255,255,.15);font-size:28px;cursor:pointer;overflow:hidden;vertical-align:middle}
 .note{color:#ffe066;font-weight:700}
 .soft{color:var(--muted);font-weight:400}
 .link{background:none;color:#a5d8ff;text-decoration:underline;padding:4px;font-size:15px}
@@ -166,6 +173,8 @@ table.stable td,table.stable th{padding:4px;border-bottom:1px solid rgba(255,255
     <h1>🃏 Casino</h1>
     <div id="turnBox"></div>
     <span id="roomTag"></span>
+    <button class="icon" id="micBtn" aria-label="Microphone" style="display:none">🔇</button>
+    <button class="icon" id="camBtn" aria-label="Camera" style="display:none">🚫</button>
     <button class="icon" id="hintBtn" aria-label="Hint">💡</button>
     <button class="icon" id="helpBtn" aria-label="How to play">❓</button>
     <button class="icon" id="menuBtn" aria-label="Menu">☰</button>
@@ -178,6 +187,7 @@ table.stable td,table.stable th{padding:4px;border-bottom:1px solid rgba(255,255
 </div>
 <div id="overlay"><div class="modal" id="modal"></div></div>
 <div id="toast"></div>
+<div id="audio" hidden></div>
 <script src="../pinochle/vendor/peerjs.min.js"></script>
 <script src="../pinochle/vendor/supabase.js"></script>
 <script src="./engine.js"></script>
