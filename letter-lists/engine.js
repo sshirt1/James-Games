@@ -3,11 +3,15 @@
 // answer per category that starts with the letter. Then:
 //  - answers the game knows (words.js) are accepted by themselves (close misspellings count too),
 //  - answers that start with the wrong letter (or are blank) don't count,
-//  - the players vote 👍/👎 on any other answer (ties count as 👍),
-//  - the host can flip any answer if the computer got it wrong.
-// Scoring: 1 point per good answer. Host choices: same answers cancel (nobody scores them), and a bonus
-// point for each extra word that starts with the letter ("Big Brown Bear" = 3). The game ends after a set
-// number of rounds or when someone reaches a target score.
+//  - the players vote 👍/👎 on answers the game doesn't know (ties count as 👍), and can vote on any other
+//    answer too if they think the game got it wrong; the host can flip any answer,
+//  - the game groups answers that are the same, and anyone can change which answers count as the same.
+// Two ways to score (the host picks):
+//  - Regular: 1 point per good answer. Host choices: same answers cancel (nobody scores them), and a bonus
+//    point for each extra word that starts with the letter ("Big Brown Bear" = 3).
+//  - Match: think like everyone else! A good answer scores 1 point for each other person with the same answer.
+//    With 2 players that makes them a team (they always have the same score), trying to beat their best.
+// The game ends after a set number of rounds or when someone reaches a target score.
 (function (root) {
   'use strict';
   const BANK = root.LL_CATS || (typeof require !== 'undefined' ? require('./words.js').CATS : []);
@@ -114,10 +118,10 @@
     const t = String(text || '').trim().slice(0, 40);
     const n = norm(t);
     if (!n) return { text: t, status: 'empty' };
-    if (n[0].toUpperCase() !== letter) return { text: t, status: 'bad', why: 'letter' };
+    if (n[0].toUpperCase() !== letter) return { text: t, status: 'bad', init: 'bad', why: 'letter' };
     const w = cat.custom ? null : lookup(cat.id, letter, t);
-    if (w) return { text: t, status: 'ok', word: w, auto: true };
-    return { text: t, status: 'vote' };
+    if (w) return { text: t, status: 'ok', init: 'ok', word: w, auto: true };
+    return { text: t, status: 'vote', init: 'vote' };
   }
 
   // Bonus: how many words start with the letter ("Big Brown Bear" -> 3). Little words like "and" don't count.
@@ -161,13 +165,16 @@
       id: newId(), startedAt: Date.now(), seed: (opts.seed ?? Math.floor(Math.random() * 2 ** 31)) >>> 0,
       players: opts.players.map((p) => ({
         name: String(p.name || 'Player').slice(0, 16), kind: p.kind === 'bot' ? 'bot' : 'human', level: p.level || 'medium',
-        stats: { good: 0, unique: 0, bonus: 0, best: 0 },
+        stats: { good: 0, unique: 0, bonus: 0, best: 0, matches: 0 },
       })),
       cfg: {
+        mode: c.mode === 'match' ? 'match' : 'classic',
         count: c.count, time: c.time, allLetters: !!c.allLetters, packs: c.packs.slice(), cancel: c.cancel !== false,
         bonus: !!c.bonus, endType: c.endType === 'points' ? 'points' : 'rounds', endValue: Math.max(1, c.endValue | 0),
       },
       custom: (opts.custom || []).slice(0, 200),
+      // 2 players in Match mode always score the same: they play as a team, against their best score.
+      team: c.mode === 'match' && opts.players.length === 2,
       round: 0, phase: 'write', letter: '', cats: [],
       usedLetters: [], usedCats: [],
       scores: opts.players.map(() => 0), base: opts.players.map(() => 0),
@@ -223,7 +230,9 @@
       let words = known(c.id, S.letter).slice();
       if (!words.length) return;
       const lvl = S.players[seat].level;
-      if (lvl === 'easy') words = words.sort((a, b) => a.length - b.length).slice(0, Math.max(2, Math.ceil(words.length / 2)));
+      // Match mode: go for the answers everyone thinks of first (short, common words). Hard ones more so.
+      if (S.cfg.mode === 'match') words = words.sort((a, b) => a.length - b.length).slice(0, lvl === 'hard' ? 2 : lvl === 'medium' ? 3 : Math.max(3, Math.ceil(words.length / 2)));
+      else if (lvl === 'easy') words = words.sort((a, b) => a.length - b.length).slice(0, Math.max(2, Math.ceil(words.length / 2)));
       else if (lvl === 'hard') {
         const two = S.cfg.bonus ? words.filter((w) => letterWords(w, S.letter) > 1) : [];
         if (two.length && r() < 0.6) words = two;
@@ -265,20 +274,22 @@
   const filled = (S, k) => (S.answers[k] || []).filter((a) => norm(a)).length;
 
   // ---------------------------------------------------------------- checking and voting
-  // Time's up: check every answer. Goes to 'vote' if any answer needs one, else straight to the scores.
+  // Time's up: check every answer, and group the answers that are the same. Then everyone checks them
+  // (phase 'vote'): vote on any answer, and fix which answers count as the same.
   function judge(S, away = []) {
     if (S.phase !== 'write') return 'Not now.';
     S.checks = S.answers.map((row) => S.cats.map((c, i) => check(c, S.letter, row[i])));
     S.votes = {};
+    S.checked = S.players.map(() => false);
+    autoGroups(S);
     S.phase = 'vote';
-    if (!voteItems(S).length) finishVotes(S, away);
     return null;
   }
-  // Answers that need a vote: [{ p, c }]
+  // Answers the game doesn't know, which need a vote: [{ p, c }]
   function voteItems(S) {
     const out = [];
     if (!S.checks) return out;
-    S.checks.forEach((row, p) => row.forEach((x, c) => { if (x.status === 'vote') out.push({ p, c }); }));
+    S.checks.forEach((row, p) => row.forEach((x, c) => { if (x.init === 'vote' || (!x.init && x.status === 'vote')) out.push({ p, c }); }));
     return out;
   }
   // Who votes on player p's answer: every other person still here; if there's nobody else, p decides.
@@ -289,10 +300,11 @@
     return people.length ? people : [];
   }
   const vkey = (p, c) => `${p}.${c}`;
+  // Any answer can be voted on (not your own, unless you're the only person playing).
   function vote(S, seat, p, c, yes) {
     if (S.phase !== 'vote') return 'Voting is over.';
     const x = S.checks?.[p]?.[c];
-    if (!x || x.status !== 'vote') return 'That answer doesn’t need a vote.';
+    if (!x || x.status === 'empty') return 'There’s no answer there.';
     if (!voters(S, p).includes(seat)) return 'You can’t vote on your own answer.';
     const v = S.votes[vkey(p, c)] = S.votes[vkey(p, c)] || {};
     if (yes == null) delete v[seat]; else v[seat] = yes ? 1 : 0;
@@ -304,21 +316,42 @@
     for (const k in v) { if (v[k]) yes++; else no++; }
     return { yes, no };
   }
-  // Everyone who can vote has voted on everything.
+  // Does an answer count right now? The host's flip wins; then the votes; a tie (or no votes) keeps what
+  // the game said, and an answer it didn't know counts.
+  function verdict(S, p, c) {
+    const x = S.checks[p][c];
+    if (x.status === 'empty') return 'empty';
+    if (S.phase !== 'vote' || x.flipped) return x.status === 'vote' ? 'ok' : x.status;
+    const t = tally(S, p, c), init = x.init || x.status;
+    if (t.yes > t.no) return 'ok';
+    if (t.no > t.yes) return 'bad';
+    return init === 'vote' ? 'ok' : init;
+  }
+  // Everyone who can vote has voted on every answer the game didn't know.
   function votesDone(S, away = []) {
     return voteItems(S).every(({ p, c }) => {
       const v = S.votes[vkey(p, c)] || {};
       return voters(S, p, away).every((k) => k in v);
     });
   }
-  // Votes in: a tie (or no votes) counts as 👍.
+  // A person says they've finished checking (or not).
+  function setChecked(S, seat, on = true) {
+    if (S.phase !== 'vote' || !S.players[seat]) return null;
+    S.checked = S.checked || S.players.map(() => false);
+    S.checked[seat] = !!on;
+    return null;
+  }
+  // Every person still here has finished checking.
+  const checkDone = (S, away = []) => S.players.every((p, k) => p.kind !== 'human' || away.includes(k) || S.checked?.[k]);
+  // Checking's over: the votes decide, and the round is scored.
   function finishVotes(S) {
     if (S.phase !== 'vote') return 'Not now.';
-    for (const { p, c } of voteItems(S)) {
+    S.checks.forEach((row, p) => row.forEach((x, c) => {
+      if (x.status === 'empty') return;
       const t = tally(S, p, c);
-      S.checks[p][c].status = t.yes >= t.no ? 'ok' : 'bad';
-      S.checks[p][c].voted = t;
-    }
+      x.status = verdict(S, p, c);
+      if (t.yes || t.no) x.voted = t;
+    }));
     S.phase = 'reveal';
     score(S);
     return null;
@@ -327,30 +360,62 @@
   function flip(S, p, c) {
     if (S.phase !== 'vote' && S.phase !== 'reveal') return 'Not now.';
     const x = S.checks?.[p]?.[c];
-    if (!x || x.status === 'empty' || x.status === 'vote') return 'Can’t change that one.';
-    x.status = x.status === 'ok' ? 'bad' : 'ok';
+    if (!x || x.status === 'empty') return 'There’s no answer there.';
+    const now = S.phase === 'vote' ? verdict(S, p, c) : x.status;
+    x.status = now === 'ok' ? 'bad' : 'ok';
     x.flipped = !x.flipped;
     if (S.phase === 'reveal') score(S);
     return null;
   }
 
-  // ---------------------------------------------------------------- scoring
+  // ---------------------------------------------------------------- which answers are the same
   // The key two answers share when they're "the same": the known word, or the answer without its plural.
   const sameKey = (x) => (x.word ? 'w:' + baseKey(norm(x.word)) : 't:' + baseKey(norm(x.text)));
+  // S.same[c][p] = group number of player p's answer in category c (null when blank). Same number = same answer.
+  function autoGroups(S) {
+    S.same = S.cats.map((_, c) => {
+      const first = new Map();
+      return S.checks.map((row, p) => {
+        const x = row[c];
+        if (x.status === 'empty') return null;
+        const k = sameKey(x);
+        if (!first.has(k)) first.set(k, p);
+        return first.get(k);
+      });
+    });
+    S.nextGroup = S.players.length;
+  }
+  // Say that q's answer is (on) or isn't (off) the same as p's, in category c.
+  function setSame(S, seat, c, p, q, on) {
+    if (S.phase !== 'vote' && S.phase !== 'reveal') return 'Not now.';
+    if (!S.players[seat] || S.players[seat].kind !== 'human') return 'Only players can do that.';
+    if (!S.same) autoGroups(S);
+    const g = S.same[c];
+    if (!g || g[p] == null || g[q] == null || p === q) return 'There’s no answer there.';
+    if (on) { const from = g[q]; for (let k = 0; k < g.length; k++) if (g[k] === from) g[k] = g[p]; }
+    else if (g[q] === g[p]) g[q] = S.nextGroup++;
+    if (S.phase === 'reveal') score(S);
+    return null;
+  }
+  // The other players whose answer counts as the same as p's in category c.
+  const sameAs = (S, c, p) => (S.same?.[c]?.[p] == null ? [] : S.same[c].map((g, k) => (k !== p && g === S.same[c][p] ? k : -1)).filter((k) => k >= 0));
+
+  // ---------------------------------------------------------------- scoring
   function score(S) {
-    const n = S.players.length;
+    if (!S.same) autoGroups(S);
+    const n = S.players.length, match = S.cfg.mode === 'match';
     const pts = S.checks.map((row) => row.map(() => 0));
     const dup = S.checks.map((row) => row.map(() => false));
     S.cats.forEach((_, c) => {
       const count = new Map();
-      for (let p = 0; p < n; p++) {
-        const x = S.checks[p][c];
-        if (x.status === 'ok') count.set(sameKey(x), (count.get(sameKey(x)) || 0) + 1);
-      }
+      for (let p = 0; p < n; p++) if (S.checks[p][c].status === 'ok') count.set(S.same[c][p], (count.get(S.same[c][p]) || 0) + 1);
       for (let p = 0; p < n; p++) {
         const x = S.checks[p][c];
         if (x.status !== 'ok') continue;
-        if (count.get(sameKey(x)) > 1) { dup[p][c] = true; if (S.cfg.cancel) continue; }
+        const others = count.get(S.same[c][p]) - 1;
+        if (others > 0) dup[p][c] = true;
+        if (match) { pts[p][c] = others; continue; }
+        if (others > 0 && S.cfg.cancel) continue;
         pts[p][c] = S.cfg.bonus ? Math.max(1, letterWords(x.word && !x.flipped ? x.word : x.text, S.letter)) : 1;
       }
     });
@@ -367,7 +432,8 @@
       S.checks[k].forEach((x, c) => {
         if (x.status !== 'ok') return;
         st.good++;
-        if (S.last.pts[k][c] > 0) { st.unique++; st.bonus += S.last.pts[k][c] - 1; }
+        if (S.last.pts[k][c] > 0) { st.unique++; if (S.cfg.mode !== 'match') st.bonus += S.last.pts[k][c] - 1; }
+        if (S.last.dup[k][c]) st.matches = (st.matches || 0) + 1;
       });
       st.best = Math.max(st.best, S.last.roundPts[k]);
     });
@@ -418,7 +484,8 @@
     ALL_LETTERS, EASY_LETTERS, HARD_LETTERS, GO_DELAY, BANK,
     rng, shuffle, norm, forms, lookup, check, letterWords, dist, known, pool,
     checkSetup, newGame, startRound, botTick, setAnswers, setDone, allDone, filled,
-    judge, voteItems, voters, vote, tally, votesDone, finishVotes, flip, score, next, isLastRound, places, keepStats, choices,
+    judge, voteItems, voters, vote, tally, verdict, votesDone, setChecked, checkDone, finishVotes, flip,
+    autoGroups, setSame, sameAs, score, next, isLastRound, places, keepStats, choices,
   };
   root.LetterListsEngine = api;
   if (typeof module !== 'undefined') module.exports = api;
