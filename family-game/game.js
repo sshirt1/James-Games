@@ -1,14 +1,16 @@
 // The Family Game: screens, controls and online play. The rules live in engine.js (window.FamilyGameEngine),
 // the built-in questions in questions.js (window.FG_QUESTIONS).
 // Online only: the host's browser runs the game and everyone else connects to it over PeerJS with a room code
-// (like Letter Lists and Mind Match). Sign-in (optional, for avatars) uses the same family accounts as Pinochle.
+// (like Letter Lists and Mind Match). Sign-in (optional) uses the same family accounts as Pinochle, for avatars and
+// stats (family-game/supabase/family_game.sql; the Leaderboard page reads family_game_leaderboard()).
 import { NetHost, NetClient, createPeer, randomCode, hostPeerId } from './net.js';
-import { account, signIn, signOut, verify } from '../pinochle/js/account.js';
+import { account, signIn, signOut, verify, supabaseClient as sb } from '../pinochle/js/account.js';
 import { avatarHTML, wantAvatars, onAvatars, openAvatarBuilder } from '../pinochle/js/avatar.js';
 import { Media } from '../pinochle/js/media.js';
 
 const E = window.FamilyGameEngine;
 const ONLINE_KEY = 'familyGame.online.v1', CFG_KEY = 'familyGame.setup', NAME_KEY = 'familyGame.name', TOKEN_KEY = 'familyGame.token';
+const DONE_KEY = 'familyGame.reported', PENDING_KEY = 'familyGame.pendingReports';
 const $ = (id) => document.getElementById(id);
 const MAX_PLAYERS = 10;
 const MAX_SENT = 40; // questions sent in before a game
@@ -24,7 +26,8 @@ const myToken = localStorage.getItem(TOKEN_KEY);
 // (no answers from others while writing, no names on answers while voting).
 let S = null;
 let draft = '', draftKey = '', editing = false; // my answer as I type it
-let ui = 'menu';   // screen on top: 'menu' | 'help' | 'report' | 'people' | 'kick' | 'confirmLeave' | null
+let ui = 'menu';   // screen on top: 'menu' | 'help' | 'stats' | 'report' | 'people' | 'kick' | 'confirmLeave' | null
+let statsView = null;
 let uiBack = null;
 let kickSeat = -1;
 
@@ -60,7 +63,7 @@ function save() {
 }
 
 /* ───────── the game loop (on the host) ───────── */
-function pump() { save(); broadcast(); render(); sounds(); }
+function pump() { save(); broadcast(); render(); sounds(); maybeReport(); }
 
 let endTimer = 0;
 function tick() {
@@ -376,7 +379,7 @@ function clientOnMessage(msg) {
     case 'state':
       NET.seat = msg.seat; NET.code = msg.code; NET.lobby = null; S = msg.S;
       if (msg.now) NET.skew = Date.now() - msg.now;
-      render(); sounds();
+      render(); sounds(); maybeReport();
       break;
     case 'lobby': NET.seat = msg.seat; NET.code = msg.code; NET.lobby = msg.lobby; NET.cfg = msg.cfg; NET.sent = msg.sent || []; S = null; render(); break;
     case 'error': toast(msg.error);
@@ -471,6 +474,121 @@ function setURL(params) {
   history.replaceState(null, '', u);
 }
 function shareLink() { const u = new URL(location.href); u.search = ''; u.searchParams.set('join', NET.code); return u.toString(); }
+
+/* ───────── stats (family accounts in Supabase) ───────── */
+// Each signed-in player's own device reports the finished game (the first report counts; the rest are ignored).
+let lastReport = '';
+function playerTotals(g, k) {
+  let votes = 0, answers = 0, best = 0, penalties = 0;
+  for (const t of g.history) {
+    votes += t.got[k]; penalties += t.pen[k].length;
+    const a = t.answers.find((x) => x.seat === k);
+    if (a) {
+      answers++;
+      const top = Math.max(...t.answers.map((x) => x.voters.length));
+      if (top > 0 && a.voters.length === top) best++;
+    }
+  }
+  return { votes, answers, best, penalties };
+}
+function maybeReport() {
+  if (!S || S.phase !== 'over' || !S.id || !account.user || !sb) return;
+  const me = mySeat(); if (me == null || S.players[me].out || S.players[me].userId !== account.user.id) return;
+  const done = loadJSON(DONE_KEY) || [];
+  if (done.includes(S.id)) { lastReport = lastReport || 'sent'; return; }
+  const g = {
+    id: S.id, questions: S.history.length, startedAt: S.startedAt,
+    players: S.players.map((p, k) => ({ p, k })).filter(({ p }) => !p.out)
+      .map(({ p, k }) => ({ userId: p.userId || null, name: p.name, score: S.scores[k], ...playerTotals(S, k) })),
+  };
+  if (g.players.length < 2 || !g.questions) return;
+  try { localStorage.setItem(DONE_KEY, JSON.stringify([...done, S.id].slice(-50))); } catch (e) { /* */ }
+  sendReport(g);
+}
+async function rpc(fn, args) {
+  if (!sb) throw new Error('Stats need the family games account system, which didn’t load. Check your internet.');
+  const { data, error } = await sb.rpc(fn, args);
+  if (error) throw error;
+  return data;
+}
+function statsError(e) {
+  const m = e?.message || String(e);
+  if (/could not find the function|does not exist|PGRST202|schema cache/i.test(m)) return 'Stats aren’t switched on yet. (One-time setup: run family-game/supabase/family_game.sql in the family Supabase project.)';
+  if (/failed to fetch|network|load failed/i.test(m)) return 'Could not reach the stats server. Check your internet.';
+  return m;
+}
+const permanent = (m) => /only report games|Bad game|Need 2|Unknown player/i.test(m);
+async function sendReport(g) {
+  lastReport = 'sending'; stageKey = ''; render();
+  try { await rpc('family_game_report_game', { g }); lastReport = 'sent'; }
+  catch (e) {
+    const msg = statsError(e);
+    if (!permanent(msg)) {
+      const pend = (loadJSON(PENDING_KEY) || []).filter((x) => x.id !== g.id);
+      try { localStorage.setItem(PENDING_KEY, JSON.stringify([...pend, g].slice(-20))); } catch (x) { /* */ }
+    }
+    lastReport = 'later';
+  }
+  stageKey = ''; render();
+}
+async function flushPending() {
+  if (!account.user || !sb) return;
+  const pend = loadJSON(PENDING_KEY) || [];
+  if (!pend.length) return;
+  const keep = [];
+  for (const g of pend) {
+    if (!g.players.some((p) => p.userId === account.user.id)) { keep.push(g); continue; }
+    try { await rpc('family_game_report_game', { g }); } catch (e) { if (!permanent(e?.message || '')) keep.push(g); }
+  }
+  try { localStorage.setItem(PENDING_KEY, JSON.stringify(keep)); } catch (e) { /* */ }
+}
+function reportNote() {
+  if (!account.user) return account.enabled ? '<p class="soft center" style="font-size:14px">🔑 Sign in from the start screen to keep stats for your games.</p>' : '';
+  if (mySeat() == null || S.players[mySeat()].userId !== account.user.id) return '';
+  return { sending: '<p class="soft center" style="font-size:14px">📊 Saving to your stats…</p>', sent: '<p class="soft center" style="font-size:14px">📊 Saved to your stats!</p>', later: '<p class="soft center" style="font-size:14px">📊 Couldn’t save to your stats right now. It will try again later.</p>' }[lastReport] || '';
+}
+async function openStats(userId) {
+  uiBack = ui === 'stats' ? uiBack : ui; ui = 'stats'; statsView = { loading: true }; render();
+  await flushPending();
+  try {
+    const [d, lb] = await Promise.all([userId ? rpc('family_game_stats', { p: userId }) : null, rpc('family_game_leaderboard')]);
+    statsView = { d, lb: lb || [] };
+  } catch (e) { statsView = { err: statsError(e) }; }
+  if (ui === 'stats') render();
+}
+const pct = (x) => (x == null ? '—' : `${x}%`);
+const day = (t) => (t ? new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '');
+const backBtn = '<button class="btn gray" data-a="back">↩️ Back</button>';
+function statsHTML() {
+  const v = statsView || {};
+  let h = '<h2>📊 Stats</h2>';
+  if (v.loading) return h + `<p class="soft">Loading…</p><div class="row">${backBtn}</div>`;
+  if (v.err) return h + `<p class="note">${esc(v.err)}</p><div class="row">${backBtn}</div>`;
+  const d = v.d;
+  if (d) {
+    const s = d.summary, me = account.user?.id === d.user.id;
+    h += `<h3>${esc(d.user.name)}${me ? ' (you)' : ''}</h3>`;
+    if (!s.games) h += '<p class="soft">No finished games yet.</p>';
+    else {
+      h += `<div class="statgrid">
+        <div class="stat"><b>${s.wins} / ${s.games}</b><span>🏆 games won (${pct(s.winPct)})</span></div>
+        <div class="stat"><b>${s.votes}</b><span>👍 votes for your answers</span></div>
+        <div class="stat"><b>${s.best}</b><span>👑 best answer of the round</span></div>
+        <div class="stat"><b>${s.votesPerAnswer ?? '—'}</b><span>⭐ votes per answer</span></div>
+        <div class="stat"><b>${s.bestScore ?? '—'}</b><span>🚀 best score</span></div>
+        <div class="stat"><b>${s.penalties}</b><span>😬 points lost</span></div>
+      </div>`;
+      if (d.recent.length) {
+        h += '<h4>Recent games</h4><table class="stable"><tr><th>Date</th><th>Place</th><th>Score</th><th>Players</th></tr>'
+          + d.recent.map((r) => `<tr><td>${day(r.ended_at)}</td><td>${placeTxt(r.place)}</td><td>${r.score}</td><td style="text-align:left">${r.table.map((p) => esc(p.name)).join(', ')}</td></tr>`).join('') + '</table>';
+      }
+    }
+  } else if (account.enabled) h += '<p class="soft">🔑 Sign in to get your own stats.</p>';
+  h += '<h4>Everyone</h4><table class="stable"><tr><th>Player</th><th>Wins</th><th>👍 Votes</th><th>👑 Best</th></tr>'
+    + (v.lb.map((p) => `<tr><td><button class="link" data-a="statsOf" data-v="${esc(p.id)}">${esc(p.name)}</button></td><td>${p.wins} / ${p.games}</td><td>${p.votes}</td><td>${p.best}</td></tr>`).join('') || '<tr><td colspan="4" class="soft">Nobody has finished a game yet.</td></tr>') + '</table>';
+  h += `<div class="row">${d && account.user && d.user.id !== account.user.id ? '<button class="btn gray" data-a="stats">🙂 My stats</button>' : ''}${backBtn}</div>`;
+  return h;
+}
 
 /* ───────── sounds ───────── */
 let lastPhase = '', lastTick = -1;
@@ -631,7 +749,7 @@ function renderStage(g) {
     if (key === stageKey) return;
     h = revealHTML(g);
   } else {
-    key += `|${ui}`;
+    key += `|${ui}|${lastReport}`;
     if (key === stageKey) return;
     h = overHTML(g);
   }
@@ -673,6 +791,7 @@ const placeTxt = (n) => ['🥇', '🥈', '🥉'][n - 1] || `#${n}`;
 function overHTML(g) {
   let h = `<div class="trophy">🏆</div><h2 class="center">${esc(g.winners.map((k) => nameOf(g, k)).join(' & '))} win${g.winners.length === 1 && g.winners[0] !== mySeat() ? 's' : ''}!</h2>`;
   h += standingsHTML(g, true);
+  h += reportNote();
   h += '<div class="row"><button class="btn gold big2" data-a="report">📄 See the report</button><button class="btn" data-a="pdf">🖨️ Save as PDF</button></div>';
   h += isHost() ? '<div class="row"><button class="btn go" data-a="lobbyAgain">🔄 Play again</button><button class="btn gray" data-a="askLeave">🚪 Leave</button></div>'
     : '<p class="soft center">⏳ The host can start another game.</p><div class="row"><button class="btn gray" data-a="askLeave">🚪 Leave</button></div>';
@@ -718,7 +837,8 @@ function printReport() {
 /* ───────── overlay screens ───────── */
 function renderModal(g) {
   let h = '', wide = false;
-  if (ui === 'help') h = helpHTML();
+  if (ui === 'stats') h = statsHTML();
+  else if (ui === 'help') h = helpHTML();
   else if (ui === 'report' && g) { h = `${reportHTML(g)}<div class="row sticky"><button class="btn" data-a="pdf">🖨️ Save as PDF</button><button class="btn gray" data-a="close">↩️ Back</button></div>`; wide = true; }
   else if (ui === 'people' && isHost() && (S || NET.lobby)) h = peopleHTML();
   else if (ui === 'kick' && isHost()) h = kickHTML();
@@ -770,12 +890,12 @@ function menuHTML() {
     <div class="prow"><input data-f="code" value="${esc(form.code)}" placeholder="Room code" maxlength="5" autocapitalize="characters" autocomplete="off" style="text-transform:uppercase;text-align:center;letter-spacing:4px;font-weight:800">
       <button class="btn" data-a="join" ${NET.busy ? 'disabled' : ''}>🔑 Join</button></div>
     ${NET.msg ? `<p class="note">${esc(NET.msg)}</p>` : ''}
-    <div class="row"><button class="btn gray" data-a="help">❓ How to play</button><a class="btn gray" href="../" style="display:grid;place-items:center;text-decoration:none;color:#fff">🏠 All games</a></div>`;
+    <div class="row"><button class="btn gray" data-a="stats">📊 Stats</button><button class="btn gray" data-a="help">❓ How to play</button><a class="btn gray" href="../" style="display:grid;place-items:center;text-decoration:none;color:#fff">🏠 All games</a></div>`;
 }
 function accountHTML() {
   if (!account.enabled) return '';
   if (account.user) return `<div class="acct"><button class="avbtn" data-a="avatar" aria-label="Change my avatar">${avatarHTML(account.user.id, '🎨', '100%')}</button> Playing as <b>${esc(account.user.name)}</b> <button class="btn gray small" data-a="avatar">🎨 Avatar</button> <button class="btn gray small" data-a="signOut">Sign out</button></div>`;
-  if (!form.showSignIn) return '<div class="acct"><button class="btn small" data-a="showSignIn">🔑 Sign in for your avatar</button><div class="soft" style="font-size:14px;margin-top:4px">Same name and PIN as Pinochle. You can also just type a name.</div></div>';
+  if (!form.showSignIn) return '<div class="acct"><button class="btn small" data-a="showSignIn">🔑 Sign in to keep your stats</button><div class="soft" style="font-size:14px;margin-top:4px">Same name and PIN as Pinochle. You can also just type a name.</div></div>';
   return `<div class="acct"><p style="margin:0 0 6px">🔑 Sign in with your family games account (the same one as Pinochle)</p>
     <div class="prow"><input data-f="signName" value="${esc(form.signName)}" maxlength="20" placeholder="Name"><input data-f="pin" type="password" inputmode="numeric" value="${esc(form.pin)}" placeholder="PIN"></div>
     ${NET.msg ? `<p class="note">${esc(NET.msg)}</p>` : ''}
@@ -867,6 +987,9 @@ async function act(a, v) {
     case 'report': uiBack = ui; ui = 'report'; render(); return;
     case 'pdf': printReport(); return;
     case 'help': uiBack = ui; ui = 'help'; render(); return;
+    case 'stats': openStats(account.user?.id || null); return;
+    case 'statsOf': openStats(v); return;
+    case 'back': ui = uiBack || ((S || NET.lobby) ? null : 'menu'); uiBack = null; render(); return;
     case 'mic': return toggleMedia('mic');
     case 'cam': return toggleMedia('cam');
     case 'avatar': if (await openAvatarBuilder()) render(); return;
@@ -908,7 +1031,7 @@ async function act(a, v) {
     case 'hideSignIn': form.showSignIn = false; NET.msg = ''; render(); return;
     case 'signIn':
       NET.msg = n ? 'Making your account…' : 'Signing in…'; render();
-      try { await signIn(form.signName, form.pin, !!n); form.pin = ''; form.showSignIn = false; NET.msg = ''; toast(`Hi ${account.user?.name}! 👋`); }
+      try { await signIn(form.signName, form.pin, !!n); form.pin = ''; form.showSignIn = false; NET.msg = ''; toast(`Hi ${account.user?.name}! 👋`); flushPending(); }
       catch (e) { NET.msg = e.message || String(e); }
       render(); return;
     case 'signOut': try { await signOut(); } catch (e) { /* */ } NET.msg = ''; render(); return;
@@ -957,5 +1080,5 @@ if (q.get('host') && savedOnline && savedOnline.online?.code === q.get('host') &
   form.code = q.get('join').toUpperCase();
   if (myName()) joinGame(form.code); else { NET.msg = 'Type your name, then tap Join.'; render(); }
 } else render();
-verify().then(() => render()).catch(() => {});
-window.__fg = { get S() { return S; }, set S(x) { S = x; }, NET, E, act, render, viewFor: (k) => viewFor(k) };
+verify().then(() => { render(); flushPending(); }).catch(() => {});
+window.__fg = { get S() { return S; }, set S(x) { S = x; }, NET, E, act, render, viewFor: (k) => viewFor(k), playerTotals };
