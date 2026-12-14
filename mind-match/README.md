@@ -12,6 +12,9 @@ A think-alike picture game for 2–8 players, played online. Each person uses th
 - **Host tools:** ✏️ type your own word or 🎲 roll a new one (everyone picks again), and ⏭️ show the picks without waiting for someone who is still picking. Players who leave are skipped until they come back.
 - **Kid help:** press and hold any picture to see it big. Picks show numbered in a tray, and tapping one takes it back.
 
+## Host tools (online)
+So nobody gets stuck, the host picks a **⏱️ time to pick** (1, 2 or 3 min, or none; 2 min to start) and how long the picks stay up before the **⏭️ next round** (host taps, 8, 15 or 30 s; 15 s to start). When picking time runs out, the picks of everyone who locked in are shown. During a game the host can **⏭️ show picks now**, **➕ add time** and **✋ wait** on the picks. The host's **👥** button lists the players and can **✖ take out** someone who is stuck, so the game stops waiting for them (their points are kept). They come back by joining with the code.
+
 ## Files
 
 | File | What it does |

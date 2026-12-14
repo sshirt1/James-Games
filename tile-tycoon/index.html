@@ -180,6 +180,13 @@ body.tv #app{grid-template-columns:1fr 430px}
   .tile{width:58px;height:56px;font-size:20px}
   header h1{font-size:18px}
 }
+/* Phones: room for the host's 👥 in the top bar (phones can't share their screen anyway). */
+@media (max-width:500px){
+  header{gap:4px;padding:6px 8px}
+  header h1{display:none}
+  header .icon{width:42px;height:42px;font-size:20px;border-radius:12px}
+  #shareBtn{display:none!important}
+}
 </style>
 </head>
 <body>
