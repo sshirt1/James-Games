@@ -777,7 +777,7 @@ function helpHTML() {
   const cs = (ids, mark = []) => ids.map((id, j) => cardHTML(id, { n: j + 1, cls: mark.includes(id) ? 'match' : '' })).join('');
   return `<div class="help"><h2 style="text-align:center">❓ How to play Mind Match</h2>
   <p>🎯 <b>Goal:</b> think alike! Pick the same pictures as your partner.</p>
-  <p>🖼️ Everyone gets the <b>same 54 pictures</b>. Each game picks 54 new ones from almost 300.</p>
+  <p>🖼️ Everyone gets the <b>same 54 pictures</b>. Each game picks 54 new ones from about 450.</p>
   <p>💬 Each round shows a <b>word</b>, like <b>Summer</b>. Secretly tap the ${'3 or 5'} pictures that fit it best, best one first, then tap <b>✅ Lock in</b>.</p>
   <div class="ex"><span>You:</span>${cs(['watermelon', 'swimming-pool', 'sunflower'], ['watermelon', 'swimming-pool'])}</div>
   <div class="ex"><span>Partner:</span>${cs(['swimming-pool', 'watermelon', 'sundae'], ['watermelon', 'swimming-pool'])}</div>
