@@ -109,6 +109,8 @@ t('no cancelling when the host turns it off', () => {
   forceRound(S, 'B', ['animals']);
   E.setAnswers(S, 0, ['Bear']); E.setAnswers(S, 1, ['Bear']);
   E.judge(S);
+  assert.strictEqual(S.phase, 'vote'); // always a chance to check
+  E.finishVotes(S);
   assert.deepStrictEqual(S.scores, [1, 1, 0]);
 });
 
@@ -148,7 +150,7 @@ t('a whole game by rounds, and by points', () => {
     letters.push(S.letter);
     E.botTick(S, S.endsAt);
     E.judge(S);
-    if (S.phase === 'vote') E.finishVotes(S);
+    E.finishVotes(S);
     E.next(S, 0);
   }
   assert.strictEqual(S.round, 3);
@@ -158,7 +160,7 @@ t('a whole game by rounds, and by points', () => {
   const P = game({ endType: 'points', endValue: 5 }, [{ name: 'A', kind: 'bot', level: 'hard' }, { name: 'B', kind: 'bot', level: 'hard' }]);
   E.startRound(P, 0);
   let guard = 0;
-  while (P.phase !== 'over' && guard++ < 50) { E.botTick(P, P.endsAt); E.judge(P); if (P.phase === 'vote') E.finishVotes(P); E.next(P, 0); }
+  while (P.phase !== 'over' && guard++ < 50) { E.botTick(P, P.endsAt); E.judge(P); E.finishVotes(P); E.next(P, 0); }
   assert(Math.max(...P.scores) >= 5);
   assert.deepStrictEqual(E.places({ scores: [5, 3, 5, 1] }), [1, 3, 1, 4]);
 });
@@ -183,6 +185,92 @@ t('easy-mode choices: at least one right, the rest wrong', () => {
       }
     }
   }
+});
+
+t('anyone can vote on any answer, and the votes decide', () => {
+  const S = game();
+  E.startRound(S, 0);
+  forceRound(S, 'B', ['animals']);
+  E.setAnswers(S, 0, ['Bear']); E.setAnswers(S, 1, ['Cow']); E.setAnswers(S, 2, ['Bison']);
+  E.judge(S);
+  assert.strictEqual(E.verdict(S, 0, 0), 'ok');
+  // two people say Bear doesn't count
+  assert.strictEqual(E.vote(S, 1, 0, 0, false), null);
+  assert.strictEqual(E.verdict(S, 0, 0), 'bad');
+  assert.strictEqual(E.vote(S, 2, 0, 0, true), null);
+  assert.strictEqual(E.verdict(S, 0, 0), 'ok'); // tie: the game's call stands
+  E.vote(S, 2, 0, 0, false);
+  // and they vote the wrong-letter Cow in
+  E.vote(S, 0, 1, 0, true); E.vote(S, 2, 1, 0, true);
+  assert.strictEqual(E.verdict(S, 1, 0), 'ok');
+  // the host's flip beats the votes
+  E.flip(S, 1, 0);
+  assert.strictEqual(E.verdict(S, 1, 0), 'bad');
+  E.finishVotes(S);
+  assert.deepStrictEqual(S.scores, [0, 0, 1]);
+});
+
+t('checking ends when every person is done', () => {
+  const S = game({}, [{ name: 'A' }, { name: 'B' }, { name: 'Bot', kind: 'bot' }]);
+  E.startRound(S, 0);
+  E.judge(S);
+  assert(!E.checkDone(S));
+  E.setChecked(S, 0);
+  assert(!E.checkDone(S));
+  assert(E.checkDone(S, [1])); // B left
+  E.setChecked(S, 1);
+  assert(E.checkDone(S));
+});
+
+t('players decide which answers are the same', () => {
+  const S = game({ cancel: true });
+  E.startRound(S, 0);
+  forceRound(S, 'B', ['animals']);
+  E.setAnswers(S, 0, ['Big bear']); E.setAnswers(S, 1, ['bears']); E.setAnswers(S, 2, ['Bear']);
+  E.judge(S);
+  assert.deepStrictEqual(E.sameAs(S, 0, 1), [2]);   // bears = Bear by themselves
+  assert.deepStrictEqual(E.sameAs(S, 0, 0), []);
+  assert.strictEqual(E.setSame(S, 0, 0, 0, 1, true), null); // "Big bear" is the same as "bears"
+  assert.deepStrictEqual(E.sameAs(S, 0, 0), [1, 2]);
+  E.finishVotes(S);
+  assert.deepStrictEqual(S.scores, [0, 0, 0]);
+  // in the scores, someone splits Bear off again
+  assert.strictEqual(E.setSame(S, 1, 0, 0, 2, false), null);
+  assert.deepStrictEqual(E.sameAs(S, 0, 2), []);
+  assert.deepStrictEqual(S.scores, [0, 0, 1]);
+  const bot = game({}, [{ name: 'A' }, { name: 'Bot', kind: 'bot' }]);
+  E.startRound(bot, 0); forceRound(bot, 'B', ['animals']); E.setAnswers(bot, 0, ['Bear']); bot.answers[1] = ['Bat']; E.judge(bot);
+  assert(E.setSame(bot, 1, 0, 0, 1, true)); // computers don't get a say
+});
+
+t('match mode: a point for each other person with the same answer', () => {
+  const S = game({ mode: 'match', bonus: true }, [{ name: 'A' }, { name: 'B' }, { name: 'C' }, { name: 'D' }]);
+  assert.strictEqual(S.cfg.mode, 'match');
+  E.startRound(S, 0);
+  forceRound(S, 'B', ['animals', 'foods']);
+  E.setAnswers(S, 0, ['Bear', 'Banana']);
+  E.setAnswers(S, 1, ['bears', 'Big Banana Bread']);
+  E.setAnswers(S, 2, ['Bear', 'Bagel']);
+  E.setAnswers(S, 3, ['Baboon', 'Bagel']);
+  E.judge(S); E.finishVotes(S);
+  // Bear x3: 2 each. Baboon alone: 0. Banana alone: 0. Bagel x2: 1 each. No bonus words in match mode.
+  assert.deepStrictEqual(S.last.roundPts, [2, 2, 3, 1]);
+  // someone says Big Banana Bread is the same as Banana
+  E.setSame(S, 2, 1, 0, 1, true);
+  assert.deepStrictEqual(S.last.roundPts, [3, 3, 3, 1]);
+  E.next(S, 0);
+  assert.strictEqual(S.players[0].stats.matches, 2);
+});
+
+t('match mode computers pick common answers', () => {
+  const S = game({ mode: 'match', count: 12 }, [{ name: 'Me' }, { name: 'A', kind: 'bot', level: 'hard' }, { name: 'B', kind: 'bot', level: 'hard' }]);
+  let shared = 0;
+  for (let r = 0; r < 5; r++) {
+    if (r) { E.judge(S); E.finishVotes(S); E.next(S, 0); } else E.startRound(S, 0);
+    E.botTick(S, S.endsAt);
+    S.answers[1].forEach((a, i) => { if (a && a === S.answers[2][i]) shared++; });
+  }
+  assert(shared >= 5, 'hard computers should often match: ' + shared);
 });
 
 console.log(`\n${n} checks passed`);
