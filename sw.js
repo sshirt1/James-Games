@@ -2,9 +2,10 @@
 // but always picks up new versions when there is a connection.
 // Every game on the site shares one cache storage, so only touch caches with our own prefix.
 const PREFIX = 'james-games-';
-const CACHE = PREFIX + 'v5';
+const CACHE = PREFIX + 'v6';
 // The home page and the small games. Bigger games (like dominoes/) have their own sw.js.
 const FILES = ['./', './index.html', './manifest.json', './icon-512.png', './dominoes/thumb.jpg',
+  './stats/', './stats/index.html',
   './charge-rush/', './charge-rush/index.html', './charge-rush/thumb.jpg',
   './tile-tycoon/', './tile-tycoon/index.html', './tile-tycoon/engine.js', './tile-tycoon/game.js', './tile-tycoon/net.js', './tile-tycoon/media.js', './tile-tycoon/thumb.jpg',
   './yaniv/', './yaniv/index.html', './yaniv/engine.js', './yaniv/game.js', './yaniv/net.js', './yaniv/thumb.jpg',

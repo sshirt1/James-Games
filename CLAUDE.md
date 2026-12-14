@@ -15,6 +15,8 @@ This repo is **James Games**, a family website of small kids' games (ages roughl
 ## Shared code between games
 - **Family accounts and online play:** `tile-tycoon/` loads PeerJS, the Supabase client and `account.js` (name + PIN sign-in) from `pinochle/`, so one account works in both games. (Its voice and screen-sharing code, `tile-tycoon/media.js`, is its own.) Tile Tycoon's stats also use the Supabase client that `pinochle/js/account.js` exports as `supabaseClient`, so both games share one sign-in session; keep that export. `yaniv/` loads the same PeerJS, Supabase client and `account.js` from `pinochle/` (and keeps its stats in `yaniv_*` tables). Keep those files where they are; if you change them, check that Tile Tycoon and Yaniv still work.
 
+- **Family Stats page:** `stats/` combines the card and board games' public `*_leaderboard()` Supabase functions into one scoreboard. A new game with family-account stats should get a `<game>_leaderboard()` returning `[{ id, name, games, wins, ... }]` and an entry in `GAMES` in `stats/index.html`.
+
 ## Kid-friendly basics
 - Large touch targets (at least 44 px, ideally 64 px or more), emoji plus a single-word label, as little reading as possible.
 - No way to lose progress by accident: confirm destructive actions, autosave.

@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-title" content="James Games">
 <meta name="theme-color" content="#1b2a4a">
 <title>James Games</title>
-<meta name="claude:search" content="James Games is a home page for a family collection of small touch games made for kids on iPad, with a big tile for each game: Yaniv (a card game where you get your hand as low as you can and call Yaniv, against up to 3 computers or online), Clabyosh Pinochle (the family's four-handed partnership card game, solo or online), Tile Tycoon (a board game of building companies, buying shares and mergers), Domino Rally (3D domino building and knock-downs) and Charge Rush (drag gadgets onto chargers before their batteries die).">
+<meta name="claude:search" content="James Games is a home page for a family collection of small touch games made for kids on iPad, with a big tile for each game: Yaniv (a card game where you get your hand as low as you can and call Yaniv, against up to 3 computers or online), Clabyosh Pinochle (the family's four-handed partnership card game, solo or online), Tile Tycoon (a board game of building companies, buying shares and mergers), Domino Rally (3D domino building and knock-downs) and Charge Rush (drag gadgets onto chargers before their batteries die). A 🏆 Family Stats button opens a scoreboard across the card and board games.">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon-512.png">
 <link rel="apple-touch-icon" href="icon-512.png">
@@ -27,6 +27,11 @@ h1 span{display:inline-block;animation:bob 2.4s ease-in-out infinite}
 section{max-width:1140px;margin:0 auto 34px;padding:18px 20px 26px;border-radius:30px;background:rgba(255,255,255,.07)}
 section h2.sec{margin:0 0 4px;font-size:clamp(28px,4.5vw,40px);font-weight:800}
 section .secsub{margin:0 0 18px;opacity:.8;font-size:17px}
+.sechead{display:flex;flex-wrap:wrap;align-items:flex-start;gap:4px 16px}
+.sechead>div{flex:1;min-width:240px}
+.seclink{display:inline-flex;align-items:center;min-height:64px;padding:0 22px;margin-bottom:18px;border-radius:20px;background:#ffd43b;color:#1b2a4a;
+  font-weight:800;font-size:22px;text-decoration:none;box-shadow:0 6px 0 rgba(0,0,0,.25)}
+.seclink:active{transform:translateY(4px);box-shadow:0 2px 0 rgba(0,0,0,.25)}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:24px;}
 .game{display:block;text-decoration:none;color:inherit;background:#fff;border-radius:26px;overflow:hidden;
   box-shadow:0 10px 0 rgba(0,0,0,.25),0 14px 30px rgba(0,0,0,.3);transition:transform .12s}
@@ -52,7 +57,8 @@ footer{text-align:center;opacity:.6;font-size:14px;margin-top:36px}
 //    `section` puts the game in one of the SECTIONS below.
 const SECTIONS = [
   { id: 'kids',  title: '🧸 Kids Games',          sub: 'Quick, fun games to tap and play.' },
-  { id: 'board', title: '🎲 Card & Board Games',  sub: 'Strategy games to play against the computer or with family.' },
+  { id: 'board', title: '🎲 Card & Board Games',  sub: 'Strategy games to play against the computer or with family.',
+    link: { href: 'stats/', label: '🏆 Family Stats' } },
 ];
 const GAMES = [
   { folder: 'yaniv',       section: 'board', name: 'Yaniv',        emoji: '🃏', color: '#e8590c',
@@ -72,7 +78,8 @@ for (const sec of SECTIONS) {
   const games = GAMES.filter((g) => (g.section || 'kids') === sec.id);
   if (!games.length) continue;
   const el = document.createElement('section');
-  el.innerHTML = `<h2 class="sec">${sec.title}</h2><p class="secsub">${sec.sub}</p><div class="grid"></div>`;
+  el.innerHTML = `<div class="sechead"><div><h2 class="sec">${sec.title}</h2><p class="secsub">${sec.sub}</p></div>`
+    + (sec.link ? `<a class="seclink" href="${sec.link.href}">${sec.link.label}</a>` : '') + `</div><div class="grid"></div>`;
   main.append(el);
   const box = el.querySelector('.grid');
   for (const g of games) {

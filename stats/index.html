@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#1b2a4a">
+<title>Family Stats · James Games</title>
+<meta name="claude:search" content="Family Stats is the James Games scoreboard across all the card and board games (Yaniv, Clabyosh Pinochle and Tile Tycoon). It combines each game's lifetime stats for signed-in family accounts: trophy cards for the most games played, most wins, best win rate and each game's champion, fun records (most Yanivs called, most Assafs, best Pinochle bid made, Pinochle money won, richest Tile Tycoon finish, most mergers), and a leaderboard that can be filtered by game and sorted by wins, games played or win percentage. Only games played while signed in count; computer players are not listed.">
+<link rel="icon" href="../icon-512.png">
+<link rel="apple-touch-icon" href="../icon-512.png">
+<style>
+:root{--bg:#1b2a4a;--ink:#fff;--card:#fff;--dark:#1b2a4a;--soft:#4a5878}
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%}
+body{background:radial-gradient(circle at 20% 0%,#3b4f8c 0,transparent 55%),radial-gradient(circle at 100% 100%,#7b3f8c 0,transparent 50%),var(--bg);
+  color:var(--ink);font:18px/1.4 ui-rounded,"SF Pro Rounded",system-ui,-apple-system,sans-serif;
+  -webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;
+  padding:max(18px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(24px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
+.wrap{max-width:1140px;margin:0 auto}
+header{display:flex;align-items:center;gap:12px;margin-bottom:18px}
+header h1{flex:1;margin:0;text-align:center;font-size:clamp(32px,6vw,56px);font-weight:800;line-height:1.05}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-width:64px;min-height:64px;padding:0 16px;border:0;border-radius:20px;
+  background:rgba(255,255,255,.16);color:#fff;font:inherit;font-size:20px;font-weight:800;text-decoration:none;cursor:pointer}
+.btn:active{transform:scale(.95)}
+.btn .big{font-size:30px}
+.note{text-align:center;opacity:.8;margin:-6px 0 20px;font-size:16px}
+h2{margin:26px 0 12px;font-size:clamp(24px,4vw,34px)}
+.awards{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:16px}
+.award{background:var(--card);color:var(--dark);border-radius:24px;padding:16px 18px;display:flex;gap:14px;align-items:center;
+  box-shadow:0 8px 0 rgba(0,0,0,.22),0 12px 26px rgba(0,0,0,.25);border-top:8px solid var(--c,#ffb703)}
+.award .ico{font-size:46px;line-height:1}
+.award .what{font-size:15px;color:var(--soft);font-weight:700}
+.award .who{font-size:24px;font-weight:800;line-height:1.15;word-break:break-word}
+.award .num{font-size:16px;color:var(--soft)}
+.award.me{outline:4px solid #ffd43b}
+.chips{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 12px}
+.chip{min-height:56px;padding:0 18px;border:0;border-radius:18px;background:rgba(255,255,255,.14);color:#fff;font:inherit;font-weight:800;font-size:19px;cursor:pointer}
+.chip.on{background:#fff;color:var(--dark)}
+.chiplabel{align-self:center;opacity:.75;font-size:16px;margin-right:2px}
+.board{background:var(--card);color:var(--dark);border-radius:24px;overflow:hidden;box-shadow:0 8px 0 rgba(0,0,0,.22)}
+.row{display:grid;grid-template-columns:56px 1fr 92px 92px 140px;align-items:center;gap:8px;padding:12px 16px;border-top:2px solid #eef1f7}
+.row:first-child{border-top:0}
+.row.head{background:#eef1f7;font-weight:800;font-size:15px;color:var(--soft);padding:10px 16px}
+.row.head .n{font-size:15px}
+.row.me{background:#fff7d6}
+.rank{font-size:30px;text-align:center;font-weight:800}
+.name{font-size:22px;font-weight:800;word-break:break-word}
+.name small{display:block;font-size:15px;font-weight:600;color:var(--soft)}
+.n{text-align:center;font-size:24px;font-weight:800}
+.n small{display:block;font-size:13px;color:var(--soft);font-weight:700}
+.bar{height:16px;border-radius:9px;background:#e4e8f1;overflow:hidden}
+.bar i{display:block;height:100%;background:linear-gradient(90deg,#2bb673,#7bd88f);border-radius:9px}
+.pct{font-size:20px;font-weight:800;text-align:center;margin-bottom:4px}
+.empty{padding:30px;text-align:center;color:var(--soft);font-size:20px}
+.msg{background:rgba(255,255,255,.12);border-radius:20px;padding:18px;text-align:center;font-size:19px}
+footer{text-align:center;opacity:.6;font-size:14px;margin-top:30px}
+@media (max-width:640px){
+  .row{grid-template-columns:44px 1fr 64px 64px;}
+  .row .wp{grid-column:2 / -1}
+  .row.head .wp{display:none}
+  .rank{font-size:24px}.name{font-size:20px}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <a class="btn" href="../" aria-label="Home"><span class="big">🏠</span></a>
+    <h1>🏆 Family Stats</h1>
+    <button class="btn" id="refresh" aria-label="Refresh"><span class="big">🔄</span></button>
+  </header>
+  <p class="note">Card &amp; board games played while signed in. Computer players don't count.</p>
+  <div id="out"><div class="msg">⏳ Loading…</div></div>
+  <footer>Stats come from 🃏 Yaniv, 🂭 Pinochle and 🏢 Tile Tycoon.</footer>
+</div>
+
+<script src="../pinochle/vendor/supabase.js"></script>
+<script type="module">
+import { SUPABASE_URL, SUPABASE_KEY } from '../pinochle/js/config.js';
+
+// Each card/board game with stats. `fn` is the game's public leaderboard function (see <folder>/supabase/*.sql).
+// To add a game: give it a <name>_leaderboard() that returns [{ id, name, games, wins, winPct, ... }] and list it here.
+const GAMES = [
+  { key: 'yaniv',      fn: 'yaniv_leaderboard',      name: 'Yaniv',       emoji: '🃏', color: '#e8590c' },
+  { key: 'pinochle',   fn: 'pinochle_leaderboard',   name: 'Pinochle',    emoji: '🂭', color: '#1f7a4d' },
+  { key: 'tiletycoon', fn: 'tiletycoon_leaderboard', name: 'Tile Tycoon', emoji: '🏢', color: '#4c6ef5' },
+];
+const MIN_FOR_PCT = 5; // games needed before a win % can earn the "best win rate" trophy
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const num = (v) => Number(v) || 0;
+const cents = (m) => `${m < 0 ? '−' : ''}$${Math.abs(m).toFixed(2)}`;
+const dollars = (m) => '$' + Math.round(m).toLocaleString();
+let me = null;
+try { me = JSON.parse(localStorage.getItem('pinochle.account') || 'null')?.id || null; } catch { /* */ }
+
+const sb = window.supabase && !/PASTE_/.test(SUPABASE_URL + SUPABASE_KEY)
+  ? window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: false, autoRefreshToken: false } })
+  : null;
+
+const view = { game: 'all', sort: 'wins' };
+let players = [];   // [{ id, name, all: {games, wins}, yaniv: {...summary}, pinochle: {...}, tiletycoon: {...} }]
+let missing = [];   // games whose stats could not be loaded
+
+async function load() {
+  $('out').innerHTML = '<div class="msg">⏳ Loading…</div>';
+  if (!sb) { $('out').innerHTML = '<div class="msg">😕 Stats aren\'t set up on this site.</div>'; return; }
+  const res = await Promise.allSettled(GAMES.map(async (g) => {
+    const { data, error } = await sb.rpc(g.fn);
+    if (error) throw error;
+    return data || [];
+  }));
+  const byId = new Map();
+  missing = [];
+  res.forEach((r, i) => {
+    const g = GAMES[i];
+    if (r.status !== 'fulfilled') { missing.push(g); return; }
+    for (const row of r.value) {
+      if (!row || !row.id) continue;
+      let p = byId.get(row.id);
+      if (!p) byId.set(row.id, (p = { id: row.id, name: row.name, all: { games: 0, wins: 0 } }));
+      p[g.key] = row;
+      p.all.games += num(row.games);
+      p.all.wins += num(row.wins);
+    }
+  });
+  if (missing.length === GAMES.length) {
+    $('out').innerHTML = '<div class="msg">📡 Couldn\'t reach the stats. Check the internet and tap 🔄.</div>';
+    return;
+  }
+  players = [...byId.values()].filter((p) => p.all.games > 0);
+  render();
+}
+
+const stat = (p, game, field) => num(game === 'all' ? p.all[field] : p[game]?.[field]);
+const pct = (w, g) => (g ? (100 * w) / g : 0);
+
+// The player(s) with the biggest value; ties share the trophy.
+function top(value, { min = 1 } = {}) {
+  let best = -Infinity, who = [];
+  for (const p of players) {
+    const v = value(p);
+    if (v == null || !Number.isFinite(v)) continue;
+    if (v > best) { best = v; who = [p]; } else if (v === best) who.push(p);
+  }
+  return best >= min ? { best, who } : null;
+}
+
+function awards() {
+  const list = [
+    { ico: '🎮', what: 'Most games played', c: '#ffb703', t: top((p) => p.all.games), fmt: (v) => `${v} games` },
+    { ico: '🏆', what: 'Most wins', c: '#ffd43b', t: top((p) => p.all.wins), fmt: (v) => `${v} wins` },
+    { ico: '🎯', what: 'Best win rate', c: '#2bb673', t: top((p) => (p.all.games >= MIN_FOR_PCT ? Math.round(pct(p.all.wins, p.all.games)) : null)),
+      fmt: (v) => `${v}% (${MIN_FOR_PCT}+ games)` },
+    ...GAMES.map((g) => ({ ico: g.emoji, what: `${g.name} champ`, c: g.color, t: top((p) => num(p[g.key]?.wins)), fmt: (v) => `${v} wins` })),
+    { ico: '📣', what: 'Most Yanivs called', c: '#e8590c', t: top((p) => num(p.yaniv?.yanivs)), fmt: (v) => `${v} Yanivs` },
+    { ico: '🫵', what: 'Most Assafs', c: '#e8590c', t: top((p) => num(p.yaniv?.assafs)), fmt: (v) => `caught ${v} times` },
+    { ico: '🔨', what: 'Biggest Pinochle bid made', c: '#1f7a4d', t: top((p) => num(p.pinochle?.bestBid)), fmt: (v) => `bid ${v}` },
+    { ico: '💵', what: 'Pinochle money won', c: '#1f7a4d', t: top((p) => Math.round(num(p.pinochle?.money) * 100), { min: 1 }), fmt: (v) => cents(v / 100) },
+    { ico: '💰', what: 'Richest Tile Tycoon finish', c: '#4c6ef5', t: top((p) => num(p.tiletycoon?.bestCash)), fmt: dollars },
+    { ico: '🤝', what: 'Most Tile Tycoon mergers', c: '#4c6ef5', t: top((p) => num(p.tiletycoon?.mergers)), fmt: (v) => `${v} mergers` },
+  ];
+  return list.filter((a) => a.t).map((a) => {
+    const mine = a.t.who.some((p) => p.id === me);
+    return `<div class="award${mine ? ' me' : ''}" style="--c:${a.c}"><div class="ico">${a.ico}</div><div>
+      <div class="what">${a.what}</div>
+      <div class="who">${a.t.who.map((p) => esc(p.name)).join(' &amp; ')}</div>
+      <div class="num">${a.fmt(a.t.best)}</div></div></div>`;
+  }).join('');
+}
+
+function board() {
+  const g = view.game;
+  const rows = players
+    .map((p) => ({ p, games: stat(p, g, 'games'), wins: stat(p, g, 'wins') }))
+    .filter((r) => r.games > 0)
+    .map((r) => ({ ...r, pct: pct(r.wins, r.games) }));
+  const keys = { wins: ['wins', 'pct', 'games'], games: ['games', 'wins', 'pct'], pct: ['pct', 'games', 'wins'] }[view.sort];
+  rows.sort((a, b) => keys.reduce((d, k) => d || b[k] - a[k], 0) || a.p.name.localeCompare(b.p.name));
+  if (!rows.length) return '<div class="empty">Nobody has finished a game yet. Go play! 🎲</div>';
+  const medal = ['🥇', '🥈', '🥉'];
+  const head = '<div class="row head"><div></div><div>Player</div><div class="n">Wins</div><div class="n">Games</div><div class="wp" style="text-align:center">Win %</div></div>';
+  return head + rows.map((r, i) => {
+    const detail = g === 'all'
+      ? GAMES.filter((x) => num(r.p[x.key]?.games)).map((x) => `${x.emoji} ${num(r.p[x.key].wins)}/${num(r.p[x.key].games)}`).join(' · ')
+      : '';
+    return `<div class="row${r.p.id === me ? ' me' : ''}">
+      <div class="rank">${medal[i] || i + 1}</div>
+      <div class="name">${esc(r.p.name)}${r.p.id === me ? ' ⭐' : ''}${detail ? `<small>${detail}</small>` : ''}</div>
+      <div class="n">${r.wins}</div>
+      <div class="n">${r.games}</div>
+      <div class="wp"><div class="pct">${Math.round(r.pct)}%</div><div class="bar"><i style="width:${r.pct.toFixed(1)}%"></i></div></div>
+    </div>`;
+  }).join('');
+}
+
+function render() {
+  if (!players.length) {
+    $('out').innerHTML = '<div class="msg">Nobody has finished a game while signed in yet. Sign in inside a card game and play! 🎲</div>';
+    return;
+  }
+  const chip = (group, val, label) => `<button class="chip${view[group] === val ? ' on' : ''}" data-g="${group}" data-v="${val}">${label}</button>`;
+  $('out').innerHTML = `
+    ${missing.length ? `<div class="msg" style="margin-bottom:14px">⚠️ Couldn't load ${missing.map((g) => g.emoji + ' ' + g.name).join(', ')} right now.</div>` : ''}
+    <h2>🌟 Trophies</h2>
+    <div class="awards">${awards()}</div>
+    <h2>📋 Leaderboard</h2>
+    <div class="chips">${chip('game', 'all', '🎲 All')}${GAMES.map((g) => chip('game', g.key, `${g.emoji} ${g.name}`)).join('')}</div>
+    <div class="chips"><span class="chiplabel">Sort:</span>${chip('sort', 'wins', '🏆 Wins')}${chip('sort', 'games', '🎮 Games')}${chip('sort', 'pct', '🎯 Win %')}</div>
+    <div class="board">${board()}</div>`;
+}
+
+$('out').addEventListener('click', (e) => {
+  const b = e.target.closest('.chip');
+  if (!b) return;
+  view[b.dataset.g] = b.dataset.v;
+  render();
+});
+$('refresh').onclick = load;
+load();
+</script>
+</body>
+</html>
