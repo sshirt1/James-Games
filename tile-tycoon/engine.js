@@ -198,6 +198,14 @@ function finishDefunct(s) {
   s.merge = null; s.phase = 'buy';
 }
 
+// How big the surviving company will be once the current merger is finished.
+function survivorSizeAfter(s) {
+  const m = s.merge; if (!m) return 0;
+  const t = { board: s.board.slice() };
+  flood(t, m.tile, m.surv, m.defuncts);
+  return sizeOf(t, m.surv);
+}
+
 function canBuy(s, ch, cart = []) {
   const z = sizes(s); if (!z[ch]) return false;
   const p = s.players[s.cur], spent = cart.reduce((t, c) => t + priceAt(c, z[c]), 0);
@@ -350,7 +358,7 @@ function aiAct(s) {
 
 const TT = { COLS, ROWS, N, EMPTY, LOOSE, CHAINS, NC, SHARES, SAFE, END_SIZE, MAX_BUY, HAND, START_CASH,
   label, nbrs, sizes, sizeOf, priceAt, price, bank, activeChains, netWorth, analyze, playable, newGame, startTurn,
-  playTile, foundChain, chooseSurvivor, ackBonus, disposeInfo, dispose, canBuy, canEnd, buyAndEnd, finish, decider,
+  playTile, foundChain, chooseSurvivor, ackBonus, disposeInfo, dispose, survivorSizeAfter, canBuy, canEnd, buyAndEnd, finish, decider,
   aiAct, money, cn, clone };
 if (typeof module !== 'undefined') module.exports = TT;
 else window.TT = TT;

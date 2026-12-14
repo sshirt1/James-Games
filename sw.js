@@ -2,11 +2,11 @@
 // but always picks up new versions when there is a connection.
 // Every game on the site shares one cache storage, so only touch caches with our own prefix.
 const PREFIX = 'james-games-';
-const CACHE = PREFIX + 'v3';
+const CACHE = PREFIX + 'v4';
 // The home page and the small games. Bigger games (like dominoes/) have their own sw.js.
 const FILES = ['./', './index.html', './manifest.json', './icon-512.png', './dominoes/thumb.jpg',
   './charge-rush/', './charge-rush/index.html', './charge-rush/thumb.jpg',
-  './tile-tycoon/', './tile-tycoon/index.html', './tile-tycoon/engine.js', './tile-tycoon/game.js', './tile-tycoon/net.js', './tile-tycoon/thumb.jpg'];
+  './tile-tycoon/', './tile-tycoon/index.html', './tile-tycoon/engine.js', './tile-tycoon/game.js', './tile-tycoon/net.js', './tile-tycoon/media.js', './tile-tycoon/thumb.jpg'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith(PREFIX) && k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
