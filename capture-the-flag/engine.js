@@ -33,10 +33,6 @@
       army: { F: 1, B: 4, 10: 1, 9: 1, 8: 1, 7: 2, 6: 2, 5: 2, 4: 2, 3: 3, 2: 4, 1: 1 }, // 24
     },
   };
-  // Team Battle uses one fewer home row, because dropped pieces fill the boards up again.
-  SIZES.classicT = Object.assign({}, SIZES.classic, { rows: 3, army: { F: 1, B: 4, 10: 1, 9: 1, 8: 2, 7: 2, 6: 3, 5: 3, 4: 3, 3: 4, 2: 5, 1: 1 } }); // 30
-  SIZES.quickT = Object.assign({}, SIZES.quick, { rows: 2, army: { F: 1, B: 2, 10: 1, 9: 1, 8: 1, 7: 1, 6: 1, 5: 1, 4: 1, 3: 2, 2: 3, 1: 1 } }); // 16
-  const sizeKey = (mode, size) => (mode === 'team' ? size.replace(/T$/, '') + 'T' : size.replace(/T$/, ''));
   const DIRS = [[-1, 0], [1, 0], [0, -1], [0, 1]];
 
   function armyList(size) {
@@ -76,7 +72,7 @@
   const nSeats = (st) => (st.mode === 'team' ? 4 : 2);
 
   function newMatch({ mode = 'duel', size = 'classic', seats }) {
-    size = sizeKey(mode, size);
+    if (!SIZES[size]) size = 'classic';
     const S = SIZES[size];
     const n = mode === 'team' ? 4 : 2;
     const st = {
@@ -86,6 +82,7 @@
         cells: Array(S.w * S.h).fill(null), turn: 0, ply: 0, last: null, battle: null, rep: [null, null], stuck: false, hist: [],
       })),
       reserves: Array.from({ length: n }, () => []),
+      flagWait: Array(n).fill(0), // turns taken while a captured flag must still be put down
     };
     st.seats.forEach((s) => { s.ready = false; });
     return st;
@@ -169,13 +166,24 @@
     const res = st.reserves[seat] || [];
     if (res.length) {
       const flag = res.find((p) => p.r === 'F');
-      const sq = dropSquares(st, seat, !!flag);
-      const list = flag ? [flag] : uniqueByRank(res);
-      for (const p of list) for (const to of sq) out.push({ type: 'drop', pid: p.id, to });
-      if (flag && out.length) return out; // a captured flag must go down first
+      const must = flagTurnsLeft(st, seat) === 1;
+      const list = must ? [flag] : uniqueByRank(res);
+      for (const p of list) for (const to of dropSquares(st, seat, p.r === 'F')) out.push({ type: 'drop', pid: p.id, to });
+      if (must && out.length) return out; // out of time: the flag goes down now
     }
     B.cells.forEach((p, i) => { if (p && p.o === seat) out.push(...pieceMoves(st, b, i)); });
     return out;
+  }
+  // A captured flag only has to be put down when you have no flag of your own on your board.
+  // Then you get 3 turns: you may wait on the first two, but on the third it must go down.
+  function mustPlaceFlag(st, seat) {
+    if (!(st.reserves[seat] || []).some((p) => p.r === 'F')) return false;
+    return !st.boards[boardOf(st, seat)].cells.some((p) => p && p.o === seat && p.r === 'F');
+  }
+  // null = no flag to place; otherwise how many turns are left, counting this one (3, 2 or 1).
+  function flagTurnsLeft(st, seat) {
+    if (!mustPlaceFlag(st, seat)) return null;
+    return Math.max(1, 3 - ((st.flagWait && st.flagWait[seat]) || 0));
   }
   function uniqueByRank(res) { const seen = new Set(); return res.filter((p) => (seen.has(p.r) ? false : seen.add(p.r))); }
 
@@ -192,7 +200,7 @@
 
   function giveAway(st, piece, toSeat) {
     // A knocked-out piece. In Team Battle it goes to the partner of whoever knocked it out.
-    if (st.mode !== 'team' || piece.r === 'B') return; // defused bombs are gone for good
+    if (st.mode !== 'team') return;
     const to = partnerOf(toSeat);
     st.reserves[to].push({ id: piece.id, r: piece.r });
     return to;
@@ -211,11 +219,14 @@
     } else ok = legal.some((m) => m.type === 'move' && m.from === a.from && m.to === a.to);
     if (!ok) return "You can't do that.";
     B.battle = null;
+    const owed = mustPlaceFlag(st, seat);
+    let flagDown = false;
     if (a.type === 'drop') {
       const res = st.reserves[seat];
       const k = res.findIndex((p) => p.id === a.pid);
       const [p] = res.splice(k, 1);
-      B.cells[a.to] = { id: p.id, r: p.r, o: seat, seen: true, mv: false }; // everyone saw it waiting, so it goes down face up
+      B.cells[a.to] = { id: p.id, r: p.r, o: seat, seen: false, mv: false, dp: true }; // a surprise, like the pieces you set up
+      flagDown = p.r === 'F';
       B.last = { drop: true, to: a.to, seat };
       B.rep[side] = null;
       addEvent(st, { k: 'drop', seat, b, r: p.r, to: a.to });
@@ -250,6 +261,8 @@
         }
       }
     }
+    if (!st.flagWait) st.flagWait = st.seats.map(() => 0);
+    st.flagWait[seat] = owed && !flagDown && mustPlaceFlag(st, seat) ? st.flagWait[seat] + 1 : 0;
     B.ply++;
     B.turn = 1 - side;
     settle(st);
@@ -293,24 +306,31 @@
   }
 
   // ------------------------------------------------------------------ what each player may see
-  function rankCounts(st) {
-    // Pieces each seat still has on its board. Anyone with a good memory could work this out, so it's public.
-    const out = st.seats.map(() => ({}));
-    st.boards.forEach((B) => B.cells.forEach((p) => { if (p) out[p.o][p.r] = (out[p.o][p.r] || 0) + 1; }));
-    return out;
-  }
   function viewFor(st, viewer) {
     const v = JSON.parse(JSON.stringify(st));
     const myTeam = viewer == null || viewer < 0 ? -9 : teamOf(st, viewer);
     const showAll = st.phase === 'over';
-    v.counts = rankCounts(st);
+    const ours = (o) => showAll || teamOf(st, o) === myTeam;
+    const known = (o, p) => ours(o) || !p || p.seen;
     v.flags = flagCounts(st);
+    // Pieces each seat has left on its board, as far as this viewer can know: pieces dropped in secret
+    // are only counted as "surprises" until they're shown.
+    v.counts = st.seats.map(() => ({}));
+    v.surprise = st.seats.map(() => 0);
+    st.boards.forEach((B) => B.cells.forEach((p) => {
+      if (!p) return;
+      if (p.dp && !known(p.o, p)) v.surprise[p.o]++;
+      else v.counts[p.o][p.r] = (v.counts[p.o][p.r] || 0) + 1;
+    }));
     v.boards.forEach((B) => {
       B.cells = B.cells.map((p) => {
-        if (!p || showAll || teamOf(st, p.o) === myTeam || p.seen) return p;
-        return { id: p.id, o: p.o, r: null, seen: false, mv: p.mv };
+        if (!p || known(p.o, p)) return p;
+        return { id: p.id, o: p.o, r: null, seen: false, mv: p.mv, dp: p.dp };
       });
     });
+    // The other team can't see what's waiting in your hand, or what you dropped.
+    v.reserves = v.reserves.map((res, s) => (ours(s) ? res : res.map((p) => ({ id: p.id, r: null }))));
+    v.events.forEach((e) => { if (e.k === 'drop' && !ours(e.seat)) e.r = null; });
     v.viewer = viewer;
     return v;
   }
@@ -414,10 +434,10 @@
     if (targets.length) pull = 5;
     else {
       const cand = [];
-      B.cells.forEach((e, i) => { if (e && e.o === enemy && e.r == null && !e.mv) cand.push([fwd(v.size, 1 - side, i), i]); });
+      B.cells.forEach((e, i) => { if (e && e.o === enemy && e.r == null && !e.mv) cand.push([fwd(v.size, 1 - side, i) + (e.dp ? 3 : 0), i]); }); // fresh drops are rarely the flag
       cand.sort((x, y) => x[0] - y[0]);
       targets = cand.slice(0, 4).map((x) => x[1]);
-      pull = 1.2;
+      pull = v.mode === 'team' ? 2.2 : 1.2; // in Team Battle pieces keep coming back, so push harder
     }
     // Walking distance to the nearest target, around lakes and known bombs (badgers may walk through bombs).
     function walk(throughBombs) {
@@ -468,7 +488,7 @@
         else if (res === 'lose') ev -= pr * vp;
         else ev += pr * (ve - vp);
       }
-      if (q.r == null) ev += 4 - (p.seen ? 0 : vp * 0.08); // finding out what it is helps; showing a strong piece costs a little
+      if (q.r == null) ev += (v.mode === 'team' ? 9 : 4) - (p.seen ? 0 : vp * 0.08); // finding out what it is helps; showing a strong piece costs a little
       return ev;
     }
 
@@ -479,15 +499,15 @@
         const p = v.reserves[seat].find((x) => x.id === a.pid);
         const k = fwd(v.size, side, a.to);
         if (p.r === 'F') {
-          // Hide the flag deep, next to friends, away from enemies.
-          s = 100 - k * 6;
+          // Keep a spare flag safe in hand unless it has to go down; then hide it deep, next to friends.
+          s = mustPlaceFlag(v, seat) ? 100 - k * 6 : -100;
           for (const n of neighbors(v.size, a.to)) { const q = B.cells[n]; if (q && q.o === seat) s += q.r === 'B' ? 8 : 3; if (q && q.o === enemy) s -= 20; }
         } else if (p.r === 'B') {
-          s = 6;
+          s = -2;
           if (myFlag >= 0 && dist(a.to, myFlag) === 1) s += 14;
           s -= k * 2;
         } else {
-          s = 4 + val(v, p.r, ec) * 0.25;
+          s = -1 + val(v, p.r, ec) * 0.2;
           // Drop a fighter right next to an enemy it can beat, but not next to one that beats it.
           for (const n of neighbors(v.size, a.to)) {
             const q = B.cells[n];
@@ -543,7 +563,7 @@
   }
 
   const api = {
-    PIECES, ORDER, SIZES, sizeKey, armyList, cellFor, inZone, fwd, isLake: (size, i) => lakeSet[size].has(i),
+    PIECES, ORDER, SIZES, armyList, mustPlaceFlag, flagTurnsLeft, cellFor, inZone, fwd, isLake: (size, i) => lakeSet[size].has(i),
     boardOf, sideOf, seatAt, teamOf, partnerOf, nSeats,
     newMatch, placeArmy, validLayout, fight, pieceMoves, legalActions, dropSquares, hasAction, act, resign, flagCounts,
     viewFor, randomLayout, smartLayout, chooseAction, rng, shuffle,

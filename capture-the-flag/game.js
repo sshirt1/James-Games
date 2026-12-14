@@ -11,14 +11,16 @@ const TEAM = ['Red', 'Blue'], TEAM_DOT = ['🔴', '🔵'];
 const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 function loadJSON(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }
 
-const opts = Object.assign({ players: 2, vs: 'bot', size: 'classic', teamSize: 'quick', level: 'smart' }, loadJSON(OPTS_KEY) || {});
+const opts = Object.assign({ players: 2, vs: 'bot', size: 'classic', level: 'smart' }, loadJSON(OPTS_KEY) || {});
+if (opts.vs !== 'bot' && opts.vs !== 'online') opts.vs = 'bot';
+delete opts.teamSize;
 const form = { name: localStorage.getItem(NAME_KEY) || '', code: '' };
 
 // The game on this device.
 //   role 'local': everything runs here (against computers, or people passing the iPad)
 //   role 'host': runs here and is sent to the other devices; role 'client': the host's copy, with secrets hidden
 let G = null;
-let ui = 'menu';         // pop-up on top: 'menu' | 'online' | 'lobby' | 'help' | 'over' | 'confirmNew' | 'confirmQuit' | 'cover' | null
+let ui = 'menu';         // pop-up on top: 'menu' | 'online' | 'lobby' | 'help' | 'over' | 'confirmNew' | 'confirmQuit' | null
 let uiBack = null;
 const NET = { mode: 'off', peer: null, net: null, code: '', lobby: null, mySeat: 0, busy: false, msg: '' };
 
@@ -38,10 +40,10 @@ function PN(r) { const P = C.PIECES[r]; return P ? P.e + ' ' + P.n : 'piece'; }
 function save() {
   if (!G || G.role !== 'local') return;
   try {
-    localStorage.setItem(KEY, JSON.stringify({ st: G.st, me: G.me, local: G.local, pass: G.pass, draft: G.draft, cover: G.cover }));
+    localStorage.setItem(KEY, JSON.stringify({ st: G.st, me: G.me, local: G.local, draft: G.draft }));
   } catch (e) { /* storage full or private mode */ }
 }
-function saved() { const s = loadJSON(KEY); return s && s.st && s.st.phase !== 'over' ? s : null; }
+function saved() { const s = loadJSON(KEY); return s && s.st && s.st.phase !== 'over' && !s.pass && C.SIZES[s.st.size] ? s : null; }
 
 let toastT = 0;
 function toast(msg, ms = 2200) {
@@ -55,9 +57,9 @@ function clearTimers() { if (G && G.timers) G.timers.forEach((t) => clearTimeout
 function newGame(seats, mode, size, extra = {}) {
   clearTimers();
   const s = C.newMatch({ mode, size, seats });
-  G = Object.assign({ role: 'local', st: s, me: 0, local: [0], pass: false, draft: {}, sel: null, pick: null, timers: [0, 0], shown: new Set(), cover: false }, extra);
+  G = Object.assign({ role: 'local', st: s, me: 0, local: [0], draft: {}, sel: null, pick: null, timers: [0, 0], shown: new Set() }, extra);
   for (const seat of G.local) G.draft[seat] = draftFrom(C.smartLayout(s.size));
-  ui = G.pass ? 'cover' : null;
+  ui = null;
   changed();
 }
 
@@ -65,9 +67,7 @@ function startOffline() {
   localStorage.setItem(OPTS_KEY, JSON.stringify(opts));
   const lvl = opts.level;
   if (opts.players === 4) {
-    newGame([{ name: 'You', kind: 'human' }, { name: BOTS[1], kind: 'bot', level: lvl }, { name: BOTS[2], kind: 'bot', level: lvl }, { name: BOTS[0] + ' (partner)', kind: 'bot', level: lvl }], 'team', opts.teamSize);
-  } else if (opts.vs === 'pass') {
-    newGame([{ name: 'Red', kind: 'human' }, { name: 'Blue', kind: 'human' }], 'duel', opts.size, { local: [0, 1], pass: true });
+    newGame([{ name: 'You', kind: 'human' }, { name: BOTS[1], kind: 'bot', level: lvl }, { name: BOTS[2], kind: 'bot', level: lvl }, { name: BOTS[0] + ' (partner)', kind: 'bot', level: lvl }], 'team', opts.size);
   } else {
     newGame([{ name: 'You', kind: 'human' }, { name: BOTS[0], kind: 'bot', level: lvl }], 'duel', opts.size);
   }
@@ -75,9 +75,9 @@ function startOffline() {
 
 function resume(s) {
   clearTimers();
-  G = { role: 'local', st: s.st, me: s.me, local: s.local, pass: s.pass, draft: s.draft || {}, sel: null, pick: null, timers: [0, 0], shown: new Set(), cover: !!s.pass };
+  G = { role: 'local', st: s.st, me: s.me, local: s.local, draft: s.draft || {}, sel: null, pick: null, timers: [0, 0], shown: new Set() };
   markShown();
-  ui = G.pass ? 'cover' : null;
+  ui = null;
   changed();
 }
 
@@ -105,26 +105,8 @@ function changed() {
   if (!G) return;
   save();
   if (G.role === 'host') broadcast();
-  passCheck();
   render();
   schedule();
-}
-
-// Pass-and-play: after a move, show what happened, then cover the board for the next player.
-function passCheck() {
-  if (!G.pass || G.switching) return;
-  const s = G.st;
-  if (s.phase === 'over') { G.cover = false; if (ui === 'cover') ui = null; return; }
-  const want = s.phase === 'setup' ? (s.seats[G.me].ready ? 1 - G.me : G.me) : C.seatAt(0, s.boards[0].turn);
-  if (want === G.me) return;
-  G.switching = true;
-  const wait = s.phase === 'setup' ? 300 : s.boards[0].battle ? 2300 : 900;
-  setTimeout(() => {
-    G.switching = false;
-    if (!G || G.st !== s) return;
-    G.me = want; G.sel = null; G.pick = null; G.cover = true; ui = 'cover';
-    save(); render();
-  }, wait);
 }
 
 // Computer players (on this device, or on the host for online games).
@@ -242,7 +224,7 @@ function render() {
   const v = view();
   const board = $('board');
   if (!G || !v) { $('status').textContent = ''; $('side').innerHTML = ''; board.style.visibility = 'hidden'; return; }
-  board.style.visibility = G.cover ? 'hidden' : 'visible';
+  board.style.visibility = 'visible';
   $('roomTag').textContent = NET.code && G.role !== 'local' ? '🌐 ' + NET.code : '';
   const me = G.me, b = C.boardOf(v, me), side = C.sideOf(me), B = v.boards[b];
   const px = sizeBoard();
@@ -254,7 +236,11 @@ function render() {
   const res = v.reserves[me] || [];
   if (v.phase === 'setup') txt = myReady ? 'Waiting for the others to hide their armies…' : 'Hide your army! 🫣';
   else if (v.phase === 'over') txt = overText(v);
-  else if (B.turn === side) { mine = true; txt = res.some((p) => p.r === 'F') ? 'Put down your 🚩 flag!' : (G.pass ? TEAM_DOT[side] + ' ' : '') + 'Your turn!'; }
+  else if (B.turn === side) {
+    mine = true;
+    const left = C.flagTurnsLeft(v, me);
+    txt = left === 1 ? 'Put down your 🚩 flag now!' : left ? `Your turn! Put your 🚩 down within ${left} turns` : 'Your turn!';
+  }
   else if (B.stuck) txt = "Nobody can move here. Wait for your partner!";
   else { const o = C.seatAt(b, B.turn); txt = (v.seats[o].kind === 'bot' ? '🤖 ' : '') + nameOf(v, o) + (v.seats[o].kind === 'bot' ? ' is thinking…' : "'s turn"); }
   stt.textContent = txt; stt.classList.toggle('mine', mine);
@@ -268,13 +254,12 @@ function render() {
     B.cells.forEach((p, i) => { if (p && p.o !== me) pieces.push({ key: p.id, p, i }); });
     for (const x of pieces) if (x.p.o === me) marks.set(x.i, 'zone');
     pick = G.pick != null ? G.draft[me][G.pick].id : null;
-  } else if (v.phase === 'play' && B.turn === side && !G.cover) {
+  } else if (v.phase === 'play' && B.turn === side) {
     if (G.sel && G.sel.cell != null) {
       const p = B.cells[G.sel.cell];
       if (p && p.o === me) { sel = p.id; for (const m of C.pieceMoves(v, b, G.sel.cell)) marks.set(m.to, m.atk ? 'hit' : 'dot'); }
     } else if (G.sel && G.sel.pid != null) {
-      const flag = res.some((p) => p.r === 'F');
-      for (const i of C.dropSquares(v, me, flag)) marks.set(i, 'drop');
+      for (const i of C.dropSquares(v, me, groupOf(res, G.sel.pid) === 'F')) marks.set(i, 'drop');
     }
   }
   if (B.last && v.phase === 'play' && B.last.to != null) marks.set(B.last.to, (marks.get(B.last.to) || '') + ' lastf');
@@ -287,7 +272,6 @@ function render() {
 function overText(v) {
   if (v.winner === -1) return "It's a draw!";
   const myTeam = C.teamOf(v, G.me);
-  if (G.pass) return teamName(v.winner) + ' wins! 🎉';
   return v.winner === myTeam ? 'You win! 🎉' : teamName(v.winner) + ' wins!';
 }
 
@@ -300,6 +284,7 @@ function renderSide(v, px) {
       <p class="tip">Tap two of your pieces to swap them. Hide your 🚩 flag and guard it with 💣 bombs!</p>
       <div class="btns" style="margin-top:10px"><button class="btn small" id="mixBtn">🎲 Mix up</button><button class="btn small" id="smartBtn">🧠 Smart</button></div>
       <div class="btns" style="margin-top:10px"><button class="btn green" id="readyBtn">✅ Ready!</button></div></div>`;
+    h += `<div class="box"><h3>${v.size === 'quick' ? '⚡ 8×8 army: fewer pieces (⬇️)' : '🏰 10×10 army'}</h3>${armyTable(v.size === 'quick' ? 'q' : 'c')}</div>`;
   } else if (v.phase === 'setup') {
     h += `<div class="box"><h3>Getting ready</h3>` + v.seats.map((p, s) => `<div class="plr"><span class="dot ${colorOf(v, s)}"></span>${esc(p.name)} <small>${p.ready ? '✅ ready' : '…hiding'}</small></div>`).join('') + '</div>';
   }
@@ -309,7 +294,7 @@ function renderSide(v, px) {
       <p class="tip" style="text-align:center">Get all 4 flags to win! You're on ${teamName(C.teamOf(v, me))} with ${esc(nameOf(v, C.partnerOf(me)))}.</p></div>`;
   }
   // players on my board
-  h += '<div class="box">' + [enemy, me].map((s) => `<div class="plr${v.phase === 'play' && B.turn === C.sideOf(s) ? ' turn' : ''}"><span class="dot ${colorOf(v, s)}"></span>${v.seats[s].kind === 'bot' ? '🤖 ' : ''}${esc(nameOf(v, s))}${s === me && !G.pass ? ' <small>(you)</small>' : ''}${v.seats[s].away ? ' <small>📴 away</small>' : ''}</div>`).join('') + '</div>';
+  h += '<div class="box">' + [enemy, me].map((s) => `<div class="plr${v.phase === 'play' && B.turn === C.sideOf(s) ? ' turn' : ''}"><span class="dot ${colorOf(v, s)}"></span>${v.seats[s].kind === 'bot' ? '🤖 ' : ''}${esc(nameOf(v, s))}${s === me ? ' <small>(you)</small>' : ''}${v.seats[s].away ? ' <small>📴 away</small>' : ''}</div>`).join('') + '</div>';
   if (v.mode === 'team' && v.phase !== 'setup') {
     const res = v.reserves[me] || [];
     const myTurn = v.phase === 'play' && B.turn === side;
@@ -318,7 +303,9 @@ function renderSide(v, px) {
     else {
       const groups = groupRes(res);
       h += '<div class="tray">' + groups.map((g) => pieceTile(g.r, colorOf(v, me), `data-pid="${g.id}" style="${G.sel && G.sel.pid != null && groupOf(res, G.sel.pid) === g.r ? 'box-shadow:0 0 0 4px var(--gold),0 0 14px var(--gold)' : ''}"`).replace('</div>', (g.n > 1 ? `<span class="cnt">${g.n}</span>` : '') + '</div>')).join('') + '</div>';
-      if (myTurn) h += '<p class="tip">Tap a piece, then a glowing square in your home rows. That is your turn.</p>';
+      if (myTurn) h += '<p class="tip">Tap a piece, then a glowing square in your home rows. That is your turn. The other team won\'t know what you dropped!</p>';
+      const left = C.flagTurnsLeft(v, me);
+      if (res.some((p) => p.r === 'F')) h += `<p class="tip" style="color:var(--gold);font-weight:800">${left === 1 ? '🚩 You must put your flag down this turn!' : left ? `🚩 You have no flag on your board: put this one down within ${left} turns.` : '🚩 This spare flag is safe in your hand while your own flag is on the board.'}</p>`;
     }
     h += '</div>';
     // partner's board
@@ -328,15 +315,17 @@ function renderSide(v, px) {
     h += `<div class="box"><div class="minihead"><span>🤝 ${esc(nameOf(v, pt))} vs ${esc(nameOf(v, pen))}</span><span class="soft">${v.phase === 'play' ? (PB.stuck ? 'stuck' : esc(who) + "'s turn") : ''}</span></div>
       <div class="board mini" id="miniBoard"></div>`;
     const er = v.reserves[pt] || [], ee = v.reserves[pen] || [];
-    if (er.length || ee.length) h += `<div style="display:flex;gap:10px;margin-top:8px;font-size:14px;flex-wrap:wrap"><div>${esc(nameOf(v, pt))}: <div class="tray small">${groupRes(er).map((g) => pieceTile(g.r, colorOf(v, pt))).join('')}</div></div><div>${esc(nameOf(v, pen))}: <div class="tray small">${groupRes(ee).map((g) => pieceTile(g.r, colorOf(v, pen))).join('')}</div></div></div>`;
+    if (er.length || ee.length) h += `<div style="display:flex;gap:10px;margin-top:8px;font-size:14px;flex-wrap:wrap"><div>${esc(nameOf(v, pt))}: <div class="tray small">${groupRes(er).map((g) => pieceTile(g.r, colorOf(v, pt))).join('')}</div></div><div>${esc(nameOf(v, pen))}: ${ee.length ? `🤫 ${ee.length} secret piece${ee.length > 1 ? 's' : ''}` : '—'}</div></div>`;
     h += '</div>';
   }
   // enemy pieces left
   if (v.phase !== 'setup') {
     const cnt = (v.counts && v.counts[enemy]) || {};
     const army = C.SIZES[v.size].army;
+    const secret = (v.surprise && v.surprise[enemy]) || 0, hand = (v.reserves[enemy] || []).length;
     h += `<div class="box"><h3>${TEAM_DOT[C.teamOf(v, enemy)]} Enemy pieces left</h3><div class="left">` +
-      C.ORDER.filter((r) => army[r] || cnt[r]).map((r) => `<div class="${cnt[r] ? '' : 'zero'}"><span class="e">${E(r)}</span>${typeof r === 'number' ? r : ''}<span class="soft">×${cnt[r] || 0}</span></div>`).join('') + '</div></div>';
+      C.ORDER.filter((r) => army[r] || cnt[r]).map((r) => `<div class="${cnt[r] ? '' : 'zero'}"><span class="e">${E(r)}</span>${typeof r === 'number' ? r : ''}<span class="soft">×${cnt[r] || 0}</span></div>`).join('') + '</div>' +
+      (v.mode === 'team' ? `<p class="tip">🤫 Secret dropped pieces on the board: <b>${secret}</b> · waiting in their hand: <b>${hand}</b></p>` : '') + '</div>';
   }
   if (v.mode === 'team' && v.events.length) {
     h += '<div class="box"><h3>📣 What happened</h3><div class="log">' + v.events.slice(-8).reverse().map((e) => `<div>${evText(v, e)}</div>`).join('') + '</div></div>';
@@ -359,6 +348,17 @@ function renderSide(v, px) {
   }
 }
 
+// Both armies side by side, with the pieces the 8×8 board has fewer of marked.
+function armyTable(highlight) {
+  const A = C.SIZES.classic.army, Q = C.SIZES.quick.army;
+  const rows = C.ORDER.map((r) => {
+    const fewer = Q[r] < A[r];
+    return `<tr${fewer ? ' class="fewer"' : ''}><td><span class="e">${E(r)}</span> ${C.PIECES[r].n}${typeof r === 'number' ? ' ' + r : ''}</td><td>${A[r]}</td><td>${Q[r]}${fewer ? ' ⬇️' : ''}</td></tr>`;
+  }).join('');
+  const sum = (o) => Object.values(o).reduce((a, b) => a + b, 0);
+  return `<table class="army ${highlight || ''}"><tr><th>Piece</th><th>🏰 10×10</th><th>⚡ 8×8</th></tr>${rows}<tr><th>Total</th><th>${sum(A)}</th><th>${sum(Q)}</th></tr></table>`;
+}
+
 function groupRes(res) {
   const m = new Map();
   for (const p of res) { if (!m.has(p.r)) m.set(p.r, { r: p.r, id: p.id, n: 0 }); m.get(p.r).n++; }
@@ -368,15 +368,16 @@ function groupOf(res, pid) { const p = res.find((x) => x.id === pid); return p ?
 
 function evText(v, e) {
   const nm = (s) => `<b>${esc(nameOf(v, s))}</b>`;
-  if (e.k === 'drop') return `${nm(e.seat)} dropped ${e.r === 'F' ? 'the 🚩 flag' : PN(e.r)}`;
+  const own = (s) => (s === G.me ? '<b>Your</b>' : `<b>${esc(nameOf(v, s))}</b>'s`);
+  if (e.k === 'drop') return `${nm(e.seat)} dropped ${e.r == null ? 'a secret piece 🤫' : e.r === 'F' ? 'the 🚩 flag' : PN(e.r)}`;
   if (e.k === 'pass') return `${nm(e.seat)} can't move`;
   if (e.k === 'battle') {
     let t;
-    if (e.res === 'win') t = `${nm(e.a.o)}'s ${E(e.a.r)} beat ${nm(e.d.o)}'s ${E(e.d.r)}`;
-    else if (e.res === 'lose') t = `${nm(e.d.o)}'s ${E(e.d.r)} stopped ${nm(e.a.o)}'s ${E(e.a.r)}`;
+    if (e.res === 'win') t = `${own(e.a.o)} ${E(e.a.r)} beat ${own(e.d.o).replace('<b>Your</b>', '<b>your</b>')} ${E(e.d.r)}`;
+    else if (e.res === 'lose') t = `${own(e.d.o)} ${E(e.d.r)} stopped ${own(e.a.o).replace('<b>Your</b>', '<b>your</b>')} ${E(e.a.r)}`;
     else t = `${E(e.a.r)} and ${E(e.d.r)} knocked each other out`;
     const g = (e.give || []).filter((x) => x != null);
-    if (g.length) t += ' → ' + g.map((s) => nm(s)).join(' & ') + ' 🎁';
+    if (g.length) t += ' → ' + g.map((s) => (s === G.me ? '<b>you</b>' : nm(s))).join(' & ') + ' 🎁';
     return t;
   }
   return '';
@@ -385,7 +386,7 @@ function evText(v, e) {
 // ------------------------------------------------------------------ taps
 function tapCell(i) {
   const v = view();
-  if (!v || G.cover || G.switching) return;
+  if (!v) return;
   const me = G.me, b = C.boardOf(v, me), side = C.sideOf(me), B = v.boards[b];
   if (v.phase === 'setup') {
     if (v.seats[me].ready || !G.draft[me]) return;
@@ -404,14 +405,15 @@ function tapCell(i) {
   const p = B.cells[i];
   const res = v.reserves[me] || [];
   const flag = res.find((x) => x.r === 'F');
+  const must = C.flagTurnsLeft(v, me) === 1;
   if (G.sel && G.sel.pid != null) {
-    if (C.dropSquares(v, me, !!flag).includes(i)) { const pid = G.sel.pid; G.sel = null; doAct(me, { type: 'drop', pid, to: i }); return; }
+    if (C.dropSquares(v, me, groupOf(res, G.sel.pid) === 'F').includes(i)) { const pid = G.sel.pid; G.sel = null; doAct(me, { type: 'drop', pid, to: i }); return; }
   }
   if (G.sel && G.sel.cell != null) {
     const m = C.pieceMoves(v, b, G.sel.cell).find((x) => x.to === i);
     if (m) { const from = G.sel.cell; G.sel = null; doAct(me, { type: 'move', from, to: i }); return; }
   }
-  if (flag) { G.sel = { pid: flag.id }; toast('Put your 🚩 flag down first! Tap a glowing square.'); render(); return; }
+  if (must) { G.sel = { pid: flag.id }; toast('Time to put your 🚩 flag down! Tap a glowing square.'); render(); return; }
   if (p && p.o === me) {
     if (p.r === 'B' || p.r === 'F') { G.sel = null; toast(p.r === 'B' ? "💣 Bombs can't move." : "🚩 The flag can't move.", 1400); render(); return; }
     if (!C.pieceMoves(v, b, i).length) { G.sel = null; toast("That one is stuck.", 1200); render(); return; }
@@ -427,8 +429,8 @@ function tapReserve(pid) {
   if (B.turn !== C.sideOf(G.me)) { toast('Wait for your turn!', 1200); return; }
   const res = v.reserves[G.me];
   const flag = res.find((x) => x.r === 'F');
-  if (flag && pid !== flag.id) { pid = flag.id; toast('Put your 🚩 flag down first!'); }
-  if (!C.dropSquares(v, G.me, !!flag).length) { toast('Your home rows are full.'); return; }
+  if (flag && pid !== flag.id && C.flagTurnsLeft(v, G.me) === 1) { pid = flag.id; toast('Time to put your 🚩 flag down!'); }
+  if (!C.dropSquares(v, G.me, groupOf(res, pid) === 'F').length) { toast('Your home rows are full.'); return; }
   G.sel = G.sel && G.sel.pid === pid ? null : { pid };
   render();
 }
@@ -436,7 +438,6 @@ function tapReserve(pid) {
 // ------------------------------------------------------------------ battle pop-up
 let battleT = 0;
 function showBattle(v) {
-  if (G.cover) return;
   const b = C.boardOf(v, G.me), B = v.boards[b];
   const bt = B.battle;
   if (!bt) return;
@@ -470,7 +471,7 @@ function renderModal() {
   if (ui === 'over' && !(G && view() && view().phase === 'over')) ui = null;
   if (!ui && G && view() && view().phase === 'over' && !G.overSeen) { G.overSeen = true; ui = 'over'; }
   ov.classList.toggle('show', !!ui);
-  ov.classList.toggle('solid', ui === 'cover' || ui === 'menu' && !G);
+  ov.classList.toggle('solid', ui === 'menu' && !G);
   if (!ui) { m.innerHTML = ''; return; }
   const f = MODALS[ui];
   m.innerHTML = f ? f() : '';
@@ -484,15 +485,15 @@ const MODALS = {
   menu() {
     const sv = saved();
     const team = opts.players === 4;
-    if (team && opts.vs === 'pass') opts.vs = 'bot';
     let h = `<h2 style="font-size:36px">🚩 Capture the Flag</h2><p class="soft">Hide your army, find the enemy flag!</p>`;
     if (G && G.role !== 'local' && view() && view().phase !== 'over') h += `<button class="big green" data-a="close">▶️ Back to the game</button>`;
-    else if (sv) h += `<button class="big green" data-a="resume">▶️ Keep playing<small>${sv.st.mode === 'team' ? 'Team Battle' : sv.pass ? 'Red vs Blue' : 'vs Computer'}</small></button>`;
+    else if (sv) h += `<button class="big green" data-a="resume">▶️ Keep playing<small>${sv.st.mode === 'team' ? 'Team Battle' : 'vs Computer'}</small></button>`;
     h += `<div class="opt"><span class="ol">Players</span>${chip('players', 2, '👤 1 vs 1', opts.players)}${chip('players', 4, '👥 Team Battle (4)', opts.players)}</div>`;
-    h += `<div class="opt"><span class="ol">Play with</span>${chip('vs', 'bot', '🤖 Computer', opts.vs)}${team ? '' : chip('vs', 'pass', '👫 Same iPad', opts.vs)}${chip('vs', 'online', '🌐 Online', opts.vs)}</div>`;
-    const sz = team ? 'teamSize' : 'size';
-    h += `<div class="opt"><span class="ol">Board</span>${chip(sz, 'quick', '⚡ Quick 8×8', opts[sz])}${chip(sz, 'classic', '🏰 Classic 10×10', opts[sz])}</div>`;
-    if (opts.vs !== 'pass') h += `<div class="opt"><span class="ol">Computer</span>${chip('level', 'easy', '🟢 Easy', opts.level)}${chip('level', 'smart', '🔴 Smart', opts.level)}</div>`;
+    h += `<div class="opt"><span class="ol">Play with</span>${chip('vs', 'bot', '🤖 Computer', opts.vs)}${chip('vs', 'online', '🌐 Online', opts.vs)}</div>`;
+    h += `<div class="opt"><span class="ol">Board</span>${chip('size', 'classic', '🏰 Classic 10×10', opts.size)}${chip('size', 'quick', '⚡ Quick 8×8', opts.size)}</div>`;
+    h += `<div class="opt"><span class="ol">Computer</span>${chip('level', 'easy', '🟢 Easy', opts.level)}${chip('level', 'smart', '🔴 Smart', opts.level)}</div>`;
+    if (opts.size === 'quick') h += `<details class="armybox" open><summary>⚡ 8×8 uses a smaller army (⬇️ = fewer)</summary>${armyTable('q')}</details>`;
+    else h += `<details class="armybox"><summary>🏰 10×10 army: 40 pieces each (compare with 8×8)</summary>${armyTable('c')}</details>`;
     if (team) h += `<p class="tip" style="text-align:left">👥 Team Battle: two boards, two teams. What you knock out goes to your partner to drop on their board. Hold all 4 flags to win!${opts.vs === 'bot' ? ' You and a 🤖 partner vs two 🤖.' : ''}</p>`;
     if (opts.vs === 'online') {
       h += `<div class="opt"><span class="ol">Your name</span><input class="txt" id="nameIn" maxlength="14" placeholder="Name" value="${esc(form.name)}"></div>
@@ -530,24 +531,16 @@ const MODALS = {
     else h += `<p>⏳ Waiting for the host to start…</p><div class="row"><button class="btn gray" data-a="leave">🚪 Leave</button></div>`;
     return h;
   },
-  cover() {
-    const s = G.st, me = G.me, col = me === 0 ? 'red' : 'blue';
-    const what = s.phase === 'setup' ? 'Hide your army' : 'Your turn';
-    return `<div class="banner">${TEAM_DOT[me]} ${TEAM[me]}</div><p style="font-size:24px;font-weight:800">${what}!</p>
-      <p class="soft">Pass the iPad to ${TEAM[me]}. ${TEAM[1 - me]}, no peeking! 🙈</p>
-      <div class="row"><button class="big ${col === 'red' ? 'go' : ''}" data-a="uncover" style="max-width:360px">👀 I'm ${TEAM[me]}, show me!</button></div>
-      <div class="row"><button class="btn small gray" data-a="menu">☰ Menu</button></div>`;
-  },
   over() {
     const v = view();
     const myTeam = C.teamOf(v, G.me);
-    const won = v.winner === myTeam && !G.pass;
+    const won = v.winner === myTeam;
     let why = '';
     if (v.why === 'flag') why = 'The 🚩 flag was captured!';
     else if (v.why === 'flags') why = 'They hold all four 🚩 flags!';
     else if (v.why === 'stuck') why = v.mode === 'team' ? 'Nobody could move any more.' : 'The other side had nothing left that could move.';
     else if (v.why === 'resign') why = 'The other side gave up.';
-    let h = `<div class="banner">${v.winner === -1 ? '🤝' : won ? '🏆' : G.pass ? '🏆' : '😮'} ${esc(overText(v))}</div><p>${why}</p><p class="soft">All the hidden pieces are showing now.</p>`;
+    let h = `<div class="banner">${v.winner === -1 ? '🤝' : won ? '🏆' : '😮'} ${esc(overText(v))}</div><p>${why}</p><p class="soft">All the hidden pieces are showing now.</p>`;
     if (G.role === 'client') h += `<p>⏳ The host can start a new game.</p><div class="row"><button class="btn" data-a="close">👀 Look at the board</button><button class="btn gray" data-a="leave">🚪 Leave</button></div>`;
     else h += `<div class="row"><button class="btn go" data-a="again">🔁 Play again</button><button class="btn" data-a="close">👀 Look at the board</button><button class="btn gray" data-a="${G.role === 'host' ? 'leave' : 'menu'}">☰ Menu</button></div>`;
     return h;
@@ -567,8 +560,7 @@ const MODALS = {
     h += '<button class="btn" data-a="close">↩️ Back to the game</button>';
     h += '<button class="btn gray" data-a="help">❓ How to play</button>';
     if (host && G.st.seats.some((p) => p.away)) h += '<button class="btn gray" data-a="takeover">🤖 Computer plays for away players</button>';
-    if (playing && !G.pass) h += '<button class="btn red" data-a="quit">🏳️ Give up</button>';
-    if (playing && G.pass) h += '<button class="btn red" data-a="quit">🏳️ ' + TEAM[G.me] + ' gives up</button>';
+    if (playing) h += '<button class="btn red" data-a="quit">🏳️ Give up</button>';
     h += `<button class="btn go" data-a="${G && G.role !== 'local' ? 'leave' : 'menuAsk'}">${G && G.role !== 'local' ? '🚪 Leave online game' : '🏠 New game / menu'}</button>`;
     return h + '</div>';
   },
@@ -581,8 +573,9 @@ const MODALS = {
       <h3>3. Battle!</h3><p>Move onto an enemy piece (yellow box) to attack. Both pieces are shown. <b>The bigger number wins.</b> The same number? Both are out.</p>
       <p>⭐ The 🐭 Mouse beats the 🐉 Dragon, but only when the Mouse attacks.<br>⭐ 💣 Bombs knock out any attacker, except the 🦡 Badger, who clears them.<br>⭐ Once a piece is shown, the other side remembers it. 👁 marks your pieces they've seen.</p>
       <h3>Pieces</h3><div class="ptable">${C.ORDER.map(army).join('')}</div>
-      <h3>👥 Team Battle (4 players)</h3><p>Two boards side by side. Your partner plays on the other board, against the other team. Every enemy piece you knock out goes to your <b>partner</b> 🎁, and theirs come to you. On your turn you can move, <b>or</b> drop one of your extra pieces onto an empty square in your home rows.</p>
-      <p>When a 🚩 flag is captured, it goes to the partner too, and they must put it down right away, where the other team can try to win it back. <b>The first team to hold all four flags wins!</b> Bombs cleared by a Badger are gone for good.</p>
+      <h3>Board sizes</h3><p>🏰 Classic 10×10 gives each side 40 pieces. ⚡ Quick 8×8 has fewer of some pieces (⬇️):</p>${armyTable('q')}
+      <h3>👥 Team Battle (4 players)</h3><p>Two boards side by side. Your partner plays on the other board, against the other team. Every enemy piece you knock out goes to your <b>partner</b> 🎁, and theirs come to you. On your turn you can move, <b>or</b> drop one of your extra pieces (even 💣 bombs) onto an empty square in your home rows. Dropped pieces are secret, just like your army at the start: the other team sees only <b>?</b></p>
+      <p>A captured 🚩 flag goes to the partner too. If they still have their own flag on their board, they can keep it safe in their hand. If they don't, they get 3 turns: they can wait on the first two, but on the third turn it must go down. <b>The first team to hold all four flags wins!</b></p>
       <div class="row"><button class="btn go" data-a="helpBack">👍 Got it!</button></div></div>`;
   },
 };
@@ -608,7 +601,6 @@ function action(a, d) {
     case 'close': ui = null; render(); break;
     case 'help': uiBack = ui; ui = 'help'; render(); break;
     case 'helpBack': ui = uiBack && uiBack !== 'help' ? uiBack : null; uiBack = null; render(); break;
-    case 'uncover': G.cover = false; ui = null; save(); render(); break;
     case 'menu': ui = 'menu'; render(); break;
     case 'menuAsk': ui = G && view() && view().phase !== 'over' ? 'confirmNew' : 'menu'; render(); break;
     case 'menuGo': clearTimers(); save(); G = null; ui = 'menu'; render(); break;
@@ -616,7 +608,7 @@ function action(a, d) {
     case 'resign': ui = null; G.overSeen = false; doAct(G.me, { type: 'resign' }); break;
     case 'again':
       if (G.role === 'host') { backToLobby(); break; }
-      { const s = G.st; newGame(s.seats.map((p) => ({ name: p.name, kind: p.kind, level: p.level })), s.mode, s.size, { local: G.local, pass: G.pass, me: G.local[0] }); }
+      { const s = G.st; newGame(s.seats.map((p) => ({ name: p.name, kind: p.kind, level: p.level })), s.mode, s.size, { local: G.local, me: G.local[0] }); }
       break;
     case 'takeover': for (const p of G.st.seats) if (p.away) { p.kind = 'bot'; p.away = false; p.name += ' 🤖'; } ui = null; changed(); break;
     case 'host': hostGame(); break;
@@ -643,7 +635,7 @@ async function hostGame() {
     const peer = await createPeer(hostPeerId(code));
     NET.mode = 'host'; NET.peer = peer; NET.code = code; NET.mySeat = 0;
     const team = opts.players === 4;
-    NET.lobby = { mode: team ? 'team' : 'duel', size: team ? opts.teamSize : opts.size, level: opts.level, seats: Array.from({ length: team ? 4 : 2 }, (_, i) => (i === 0 ? { name: myName(), kind: 'human' } : { name: '', kind: 'open' })) };
+    NET.lobby = { mode: team ? 'team' : 'duel', size: opts.size, level: opts.level, seats: Array.from({ length: team ? 4 : 2 }, (_, i) => (i === 0 ? { name: myName(), kind: 'human' } : { name: '', kind: 'open' })) };
     NET.net = new NetHost(peer, code, { onJoin: hostOnJoin, onMessage: hostOnMessage, onLeave: hostOnLeave });
     clearTimers(); G = null;
     ui = 'lobby';
@@ -710,7 +702,7 @@ function hostStart() {
   if (!L.seats.every((p) => p.kind !== 'open')) return;
   clearTimers();
   const s = C.newMatch({ mode: L.mode, size: L.size, seats: L.seats.map((p) => ({ name: p.name, kind: p.kind, level: L.level })) });
-  G = { role: 'host', st: s, me: NET.mySeat, local: [NET.mySeat], pass: false, draft: { [NET.mySeat]: draftFrom(C.smartLayout(s.size)) }, sel: null, pick: null, timers: [0, 0], shown: new Set(), cover: false };
+  G = { role: 'host', st: s, me: NET.mySeat, local: [NET.mySeat], draft: { [NET.mySeat]: draftFrom(C.smartLayout(s.size)) }, sel: null, pick: null, timers: [0, 0], shown: new Set() };
   ui = null;
   changed();
 }
@@ -743,7 +735,7 @@ function clientOnMessage(msg) {
   if (msg.t === 'state') {
     NET.mySeat = msg.seat;
     if (!G || G.role !== 'client' || G.view.boards.length !== msg.v.boards.length) {
-      G = { role: 'client', view: msg.v, me: msg.seat, local: [msg.seat], pass: false, draft: { [msg.seat]: draftFrom(C.smartLayout(msg.v.size)) }, sel: null, pick: null, timers: [0, 0], shown: new Set(), cover: false };
+      G = { role: 'client', view: msg.v, me: msg.seat, local: [msg.seat], draft: { [msg.seat]: draftFrom(C.smartLayout(msg.v.size)) }, sel: null, pick: null, timers: [0, 0], shown: new Set() };
       if (msg.v.phase === 'play') markShown();
       if (ui === 'lobby') ui = null;
     } else {
@@ -768,7 +760,7 @@ function endOnline() {
 // ------------------------------------------------------------------ go
 {
   const sv = saved();
-  if (sv) { resume(sv); ui = sv.pass ? 'cover' : null; render(); }
+  if (sv) resume(sv);
   else render();
 }
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {});

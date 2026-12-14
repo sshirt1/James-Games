@@ -7,7 +7,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#1b3a26">
 <title>Capture the Flag</title>
-<meta name="claude:search" content="Capture the Flag is a hidden-army strategy board game (in the style of the classic flag-capture war game) for iPad or the web. Each side secretly sets up an army of animals numbered 1 to 10 plus bombs and a flag in its back rows, on a grassy field with two lakes. On your turn move one animal one square; the rabbit (2) runs any distance in a straight line. Move onto an enemy piece to attack: both are shown, the bigger number wins and a tie knocks both out. The mouse (1) beats the dragon (10) when the mouse attacks. Bombs never move and knock out any attacker except the badger (3). Capture the enemy flag to win. Pieces: Dragon 10, Elephant 9, Lion 8, Bear 7, Wolf 6, Fox 5, Boar 4, Badger 3, Rabbit 2, Mouse 1, Bomb, Flag. Modes: against the computer (Easy or Smart), two players passing one iPad (with a no-peeking cover screen between turns), online with a room code (everyone on their own device), and Team Battle for 4 players on two boards like bughouse chess: partners play on different boards, every enemy piece you knock out goes to your partner, who can drop it onto their own home rows instead of moving, a captured flag must be dropped by the partner right away, and a team wins by holding all four flags. Team Battle can be played offline with you and a computer partner against two computers, or online with any mix of people and computers. Board sizes: Classic 10x10 with 40 pieces each, or Quick 8x8 with 24 (Team Battle uses smaller armies). Setup helpers: mix up, smart setup and tap-two-to-swap. Kid help: legal moves glow, a big battle pop-up shows who won, an enemy-pieces-left list, and an illustrated how-to-play. Autosaves offline games.">
+<meta name="claude:search" content="Capture the Flag is a hidden-army strategy board game (in the style of the classic flag-capture war game) for iPad or the web. Each side secretly sets up an army of animals numbered 1 to 10 plus bombs and a flag in its back rows, on a grassy field with two lakes. On your turn move one animal one square; the rabbit (2) runs any distance in a straight line. Move onto an enemy piece to attack: both are shown, the bigger number wins and a tie knocks both out. The mouse (1) beats the dragon (10) when the mouse attacks. Bombs never move and knock out any attacker except the badger (3). Capture the enemy flag to win. Pieces: Dragon 10, Elephant 9, Lion 8, Bear 7, Wolf 6, Fox 5, Boar 4, Badger 3, Rabbit 2, Mouse 1, Bomb, Flag. Modes: on one device against the computer (Easy or Smart); people play each other online with a room code, each on their own device. Team Battle for 4 players on two boards works like bughouse chess: partners play on different boards, every enemy piece you knock out (bombs too) goes to your partner, who can drop it secretly onto their own home rows instead of moving; a captured flag goes to the partner, who can keep it in hand while their own flag is on their board, but otherwise must put it down within 3 turns; a team wins by holding all four flags. Team Battle can be played offline with you and a computer partner against two computers, or online with any mix of people and computers. Board sizes: Classic 10x10 with 40 pieces each (the default), or Quick 8x8 with 24, with a table showing which pieces are fewer. Setup helpers: mix up, smart setup and tap-two-to-swap. Kid help: legal moves glow, a big battle pop-up shows who won, an enemy-pieces-left list, and an illustrated how-to-play. Autosaves offline games.">
 <link rel="icon" href="../icon-512.png">
 <link rel="apple-touch-icon" href="../icon-512.png">
 <style>
@@ -150,6 +150,16 @@ input.codein{text-transform:uppercase;letter-spacing:6px;font-weight:900;text-al
 #toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,40px);background:var(--gold);color:#14532d;font-weight:800;padding:12px 18px;border-radius:14px;opacity:0;transition:.25s;z-index:20;pointer-events:none;max-width:90vw;text-align:center}
 #toast.show{opacity:1;transform:translate(-50%,0)}
 .soft{color:var(--muted);font-weight:500}
+table.army{width:100%;border-collapse:collapse;font-size:15px;margin-top:4px}
+table.army td,table.army th{padding:3px 6px;border-bottom:1px solid rgba(255,255,255,.1);text-align:center}
+table.army td:first-child,table.army th:first-child{text-align:left}
+table.army .e{font-size:20px}
+table.army th{color:var(--muted);font-size:13px}
+table.army.q tr.fewer td{background:rgba(255,212,59,.16)}
+table.army.q tr.fewer td:last-child{color:var(--gold);font-weight:900}
+table.army.c td:nth-child(3),table.army.c th:nth-child(3){opacity:.55}
+details.armybox{text-align:left;background:rgba(0,0,0,.18);border-radius:14px;padding:8px 12px;margin:8px 0}
+details.armybox summary{font-weight:800;cursor:pointer;min-height:36px;display:flex;align-items:center}
 @media (max-width:700px){
   header h1{display:none}
   #status{font-size:16px;white-space:normal;line-height:1.15}
