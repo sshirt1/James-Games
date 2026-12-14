@@ -273,4 +273,11 @@ t('match mode computers pick common answers', () => {
   assert(shared >= 5, 'hard computers should often match: ' + shared);
 });
 
+t('2-player match is a team game', () => {
+  const two = [{ name: 'Ann' }, { name: 'Bob' }];
+  assert(E.newGame({ players: two, cfg: cfg({ mode: 'match' }), seed: 1 }).team === true, 'two in match = team');
+  assert(!E.newGame({ players: two, cfg: cfg({ mode: 'classic' }), seed: 1 }).team, 'regular is never a team');
+  assert(!game({ mode: 'match' }).team, 'three players are not a team');
+});
+
 console.log(`\n${n} checks passed`);

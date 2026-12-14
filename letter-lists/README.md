@@ -7,6 +7,7 @@ A fast category word game for 2–8 players. Play against the computer on one de
 - **Two ways to score** (the host picks, on the setup screen or in the lobby, where both are explained):
   - **🦄 Regular:** 1 point for each good answer. Host choices: **👯 same answers cancel** (nobody scores them; on by default) and **⭐ bonus words** (a point for each word that starts with the letter: "Big Brown Bear" = 3).
   - **👯 Match:** think like everyone else! A good answer scores 1 point for each other person with the same answer: match 1 person and you each get 1, match 2 and you each get 2; no match is 0. (No bonus words.) Computers aim for the common answers.
+  - **Picked for you:** until the host taps a mode, 2 players get 👯 Match and 3 or more get 🦄 Regular. **2 players in Match are a 🤝 team**: they always score the same, so the end screen shows one team score and the pair's best (kept on the device for each pair and set of rules) instead of a winner. Team games are reported with `team` and don't count as wins in stats.
 - **The end** (host's choice): after 3, 5, 8 or 10 rounds, or the first to 10, 20, 30 or 50 points. Ties share the win.
 - **Categories:** about 55 built in, in packs the host turns on or off: 🧒 Easy (Animals, Foods, Toys, Things in a kitchen…), 🧠 Harder (Countries, Cities, Action words, Famous people…) and 🕎 Holidays (Jewish foods, Bible people and stories, Hanukkah, Passover, Shabbat and synagogue, Costumes, Parties…). **✏️ Our categories** lets the family add their own; they're saved with the signed-in account (or on the device when not signed in) and mixed in when the host turns on ✏️ Ours. Everyone votes on answers to those, since the game doesn't know them.
 - **👶 Easy mode** (each player's own switch, kept on their device): every category shows a few answers to tap instead of typing. Some are right, some are tricks (the wrong letter, or the wrong category).
@@ -35,7 +36,7 @@ To test online play without the public PeerJS server, run a local one and add `?
 Stats and saved categories live in the same Supabase project as Pinochle's accounts. All tables and functions are prefixed `letter_lists_`, and they use the existing `pinochle_players` table for names.
 
 1. In Supabase, open **SQL Editor → New query**.
-2. Paste all of [`supabase/letter_lists.sql`](supabase/letter_lists.sql) and click **Run**. It's safe to run again, and running it again after an update adds anything new (Match mode added a `mode` column for games and a `matches` count for players).
+2. Paste all of [`supabase/letter_lists.sql`](supabase/letter_lists.sql) and click **Run**. It's safe to run again, and running it again after an update adds anything new (Match mode added a `mode` column for games and a `matches` count for players; 2-player teams added a `team` column).
 
 Until then the game works normally. The Stats screen says stats aren't switched on yet, finished games are kept on the device and sent once stats are set up, and custom categories stay on the device. The Family Stats page (`stats/`) picks up `letter_lists_leaderboard()` automatically.
 

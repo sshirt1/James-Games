@@ -10,6 +10,7 @@
 //  - Regular: 1 point per good answer. Host choices: same answers cancel (nobody scores them), and a bonus
 //    point for each extra word that starts with the letter ("Big Brown Bear" = 3).
 //  - Match: think like everyone else! A good answer scores 1 point for each other person with the same answer.
+//    With 2 players that makes them a team (they always have the same score), trying to beat their best.
 // The game ends after a set number of rounds or when someone reaches a target score.
 (function (root) {
   'use strict';
@@ -172,6 +173,8 @@
         bonus: !!c.bonus, endType: c.endType === 'points' ? 'points' : 'rounds', endValue: Math.max(1, c.endValue | 0),
       },
       custom: (opts.custom || []).slice(0, 200),
+      // 2 players in Match mode always score the same: they play as a team, against their best score.
+      team: c.mode === 'match' && opts.players.length === 2,
       round: 0, phase: 'write', letter: '', cats: [],
       usedLetters: [], usedCats: [],
       scores: opts.players.map(() => 0), base: opts.players.map(() => 0),

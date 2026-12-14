@@ -76,8 +76,9 @@ const savedLocal = () => { const x = loadJSON(LOCAL_KEY); return x && x.S && x.S
 
 /* ───────── the game loop (on the device that runs the game) ───────── */
 function pump() {
+  if (isHost() && NET.lobby) autoMode(NET.cfg, NET.lobby.length);
   if (runsGame() && S && S.phase === 'write' && mySeat() != null && mineKey === roundKey()) E.setAnswers(S, mySeat(), mine);
-  save(); broadcast(); syncMine(); render(); sounds(); maybeReport();
+  recordTeam(); save(); broadcast(); syncMine(); render(); sounds(); maybeReport();
 }
 let pumpTimer = 0;
 function pumpSoon() { clearTimeout(pumpTimer); pumpTimer = setTimeout(pump, 350); }
@@ -245,7 +246,7 @@ async function hostGame(resume) {
         else Object.assign(p, { away: true, peerId: null });
       });
     } else {
-      NET.cfg = { ...cfg };
+      NET.cfg = { ...cfg }; modePicked = false;
       NET.lobby = [lobbySeat({ name: myName(), host: true, token: myToken, userId: account.user?.id || null, peerId: peer.id })];
     }
     ui = null; setURL({ host: code });
@@ -539,7 +540,7 @@ function maybeReport() {
   if (done.includes(S.id)) { lastReport = lastReport || 'sent'; return; }
   const g = {
     id: S.id, online: !S.local, mode: S.cfg.mode, cats: S.cfg.count, seconds: S.cfg.time, rounds: S.round, endType: S.cfg.endType, endValue: S.cfg.endValue,
-    cancel: S.cfg.cancel, bonus: S.cfg.bonus, startedAt: S.startedAt,
+    cancel: S.cfg.cancel, bonus: S.cfg.bonus, team: !!S.team, startedAt: S.startedAt,
     players: S.players.map((p, k) => ({
       userId: p.kind === 'bot' ? null : p.userId || null, name: p.name, isBot: p.kind === 'bot', level: p.kind === 'bot' ? p.level : null,
       score: S.scores[k], good: p.stats.good, unique: p.stats.unique, bonus: p.stats.bonus, best: p.stats.best, matches: p.stats.matches || 0,
@@ -622,10 +623,11 @@ function statsHTML() {
         <div class="stat"><b>${s.matches ?? 0}</b><span>👯 matches with others</span></div>
         <div class="stat"><b>${s.bonus}</b><span>⭐ bonus points</span></div>
         <div class="stat"><b>${s.bestRound}</b><span>🚀 best round</span></div>
+        ${s.teamGames ? `<div class="stat"><b>${s.bestTeam}</b><span>🤝 best team score (${s.teamGames} team games)</span></div>` : ''}
       </div>`;
       if (d.recent.length) {
         h += '<h4>Recent games</h4><table class="stable"><tr><th>Date</th><th>Place</th><th>Score</th><th>Players</th></tr>'
-          + d.recent.map((r) => `<tr><td>${day(r.ended_at)} ${r.online ? '🌐' : '🤖'}</td><td>${placeTxt(r.place)}</td><td>${r.score}</td><td style="text-align:left">${r.table.map((p) => (p.bot ? '🤖 ' : '') + esc(p.name)).join(', ')}</td></tr>`).join('') + '</table>';
+          + d.recent.map((r) => `<tr><td>${day(r.ended_at)} ${r.online ? '🌐' : '🤖'}</td><td>${r.team ? '🤝 team' : placeTxt(r.place)}</td><td>${r.score}</td><td style="text-align:left">${r.table.map((p) => (p.bot ? '🤖 ' : '') + esc(p.name)).join(', ')}</td></tr>`).join('') + '</table>';
       }
     }
   } else if (account.enabled) h += '<p class="soft">🔑 Sign in from the menu to get your own stats.</p>';
@@ -666,6 +668,7 @@ function renderTop() {
       t = S.checked?.[mySeat()] ? (wait.length ? `⏳ Waiting for ${wait.map((k) => esc(S.players[k].name)).join(', ')}` : '✅ Done!') : '🔍 Check the answers';
     }
     else if (S.phase === 'reveal') t = `⭐ Round ${S.round} scores`;
+    else if (S.team) t = `🤝 Team score: ${S.scores[0]}!`;
     else t = `🏆 ${esc(S.winners.map(nameOf).join(' & '))} win${S.winners.length === 1 && S.winners[0] !== mySeat() ? 's' : ''}!`;
   } else if (NET.lobby) t = `🌐 Room ${esc(NET.code)}`;
   $('turnBox').innerHTML = t;
@@ -858,9 +861,19 @@ function resultsHTML() {
   }
   h += `<p class="soft" style="font-size:15px">${match ? '👯 Match mode: 1 point for each other person with the same answer · no match = 0'
     : `✅ = 1 point${S.cfg.bonus ? ' · ⭐ = bonus for extra words starting with the letter' : ''}${S.cfg.cancel ? ' · 👯 = same answer as someone else, so no points' : ' · 👯 = same as someone else (still scores)'}`}</p>`;
-  // Standings
+  // Standings (a 2-player Match game is one team)
+  if (S.team) {
+    h += `<div class="rank ${final ? 'win' : ''}"><span>🤝 ${S.players.map((p) => `<span class="av">${pAvatar(p)}</span>`).join('')} ${esc(S.players.map((_, k) => nameOf(k)).join(' & '))} <small>+${L.roundPts[0]} this round</small></span><b>${S.scores[0]}</b></div>`;
+    h += teamBestHTML(final);
+    if (final) {
+      if (isLocal()) h += '<div class="row"><button class="btn go" data-a="again">🔄 Play again</button><button class="btn gray" data-a="toMenu">☰ Menu</button></div>';
+      else h += isHost() ? '<div class="row"><button class="btn go" data-a="lobbyAgain">🔄 Play again</button><button class="btn gray" data-a="askLeave">🚪 Leave</button></div>'
+        : '<p class="soft">⏳ The host can start another game.</p><div class="row"><button class="btn gray" data-a="askLeave">🚪 Leave</button></div>';
+      return h + reportNote();
+    }
+  }
   const pl = E.places(S), order = S.players.map((_, k) => k).sort((a, b) => S.scores[b] - S.scores[a]);
-  h += `<h3>${final ? '🏆 Final scores' : '⭐ Scores'}</h3>` + order.map((k) => `<div class="rank ${final && pl[k] === 1 ? 'win' : ''}"><span>${placeTxt(pl[k])} <span class="av">${pAvatar(S.players[k])}</span> ${esc(nameOf(k))} <small>+${L.roundPts[k]} this round</small></span><b>${S.scores[k]}</b></div>`).join('');
+  if (!S.team) h += `<h3>${final ? '🏆 Final scores' : '⭐ Scores'}</h3>` + order.map((k) => `<div class="rank ${final && pl[k] === 1 ? 'win' : ''}"><span>${placeTxt(pl[k])} <span class="av">${pAvatar(S.players[k])}</span> ${esc(nameOf(k))} <small>+${L.roundPts[k]} this round</small></span><b>${S.scores[k]}</b></div>`).join('');
   if (final) {
     h += reportNote();
     if (isLocal()) h += '<div class="row"><button class="btn go" data-a="again">🔄 Play again</button><button class="btn gray" data-a="toMenu">☰ Menu</button></div>';
@@ -869,9 +882,33 @@ function resultsHTML() {
   } else {
     const last = E.isLastRound(S);
     h += `<p class="soft">${last ? 'That was the last round!' : S.cfg.endType === 'rounds' ? `${S.cfg.endValue - S.round} round${S.cfg.endValue - S.round === 1 ? '' : 's'} left.` : `First to ${S.cfg.endValue} wins.`}</p>`;
-    h += isBoss() ? `<div class="row"><button class="btn go" data-a="next">${last ? '🏆 See who won' : '▶️ Next round'}</button></div>` : '<p class="soft">⏳ Waiting for the host…</p>';
+    h += isBoss() ? `<div class="row"><button class="btn go" data-a="next">${last ? (S.team ? '🤝 See our score' : '🏆 See who won') : '▶️ Next round'}</button></div>` : '<p class="soft">⏳ Waiting for the host…</p>';
   }
   return h;
+}
+
+// A 2-player Match team's best score, kept on this device for each pair and set of rules.
+const TEAM_KEY = 'letterLists.teamBest.v1';
+function teamKey() {
+  const who = S.players.map((p) => (p.kind === 'bot' ? 'bot:' + p.level : p.userId ? 'u:' + p.userId : 'n:' + String(p.name).trim().toLowerCase())).sort().join('+');
+  return `${who}|${S.cfg.count}|${S.cfg.time}|${S.cfg.endType}${S.cfg.endValue}`;
+}
+const teamBest = () => (loadJSON(TEAM_KEY) || {})[teamKey()] || null;
+// When a team game ends, remember it if it beat the pair's best. Each game counts once.
+function recordTeam() {
+  if (!S?.team || S.phase !== 'over') return;
+  const all = loadJSON(TEAM_KEY) || {}, key = teamKey(), rec = all[key];
+  if (rec && (rec.id === S.id || (rec.seen || []).includes(S.id))) return;
+  const seen = [...(rec?.seen || []), S.id].slice(-30);
+  all[key] = !rec || S.scores[0] > rec.score ? { score: S.scores[0], id: S.id, prev: rec ? rec.score : null, seen } : { ...rec, seen };
+  try { localStorage.setItem(TEAM_KEY, JSON.stringify(all)); } catch (e) { /* */ }
+}
+function teamBestHTML(final) {
+  const rec = teamBest(), sc = S.scores[0];
+  if (!final) return rec ? `<div class="rank"><span>🏆 Your best together</span><b>${rec.score}</b></div>` : '';
+  if (rec && rec.id === S.id) return rec.prev == null ? `<h3>🏆 Your first team record: ${sc}! Can you beat it next time?</h3>` : `<h3>🎉 NEW BEST! You beat ${rec.prev} by ${sc - rec.prev}!</h3>`;
+  if (rec) return sc === rec.score ? `<h3>🤝 You tied your best: ${rec.score}!</h3>` : `<h3>🏆 Your best is ${rec.score}. Only ${rec.score - sc} more to beat it!</h3>`;
+  return '';
 }
 
 // One answer up close: vote on it, and say which other answers are the same.
@@ -950,13 +987,20 @@ const seg = (opts, cur, a) => `<div class="seg">${opts.map(([v, label]) => `<but
 
 // The host's choices (on the computer setup screen, or in the online lobby).
 // Regular or Match: big cards that explain each way to play.
+// Until the host taps one, the mode follows the number of players: 2 = Match (a team), 3 or more = Regular.
+let modePicked = false;
+const autoModeFor = (n) => (n === 2 ? 'match' : 'classic');
+function autoMode(c, n) { if (!modePicked) c.mode = autoModeFor(n); }
 const MODES = [
   ['classic', '🦄 Regular', 'Think of answers <b>nobody else</b> has! 1 point for each good answer.'],
   ['match', '👯 Match', 'Think like <b>everyone else</b>! Match 1 person = 1 point each. Match 2 people = 2 points each. No match = 0.'],
 ];
-function modeHTML(c, edit) {
+function modeHTML(c, edit, n) {
+  const team = c.mode === 'match' && n === 2;
   const cards = MODES.filter(([id]) => edit || id === c.mode).map(([id, name, txt]) => `<button class="modecard ${c.mode === id ? 'on' : ''}" ${edit ? `data-a="cfgMode" data-v="${id}"` : 'disabled'}><b>${name}${c.mode === id ? ' ✓' : ''}</b><span>${txt}</span></button>`).join('');
-  return `<h3>🎮 How to score</h3><div class="modes ${edit ? '' : 'one'}">${cards}</div>`;
+  const note = team ? '🤝 With 2 players, Match makes you a <b>team</b>: you always have the same score, so match as many as you can and beat your best!'
+    : edit && !modePicked ? `✨ Picked for ${n} players. (2 players: 👯 Match. 3 or more: 🦄 Regular.) Tap to change.` : '';
+  return `<h3>🎮 How to score</h3><div class="modes ${edit ? '' : 'one'}">${cards}</div>${note ? `<p class="soft" style="font-size:15px">${note}</p>` : ''}`;
 }
 function settingsHTML(c, edit, customCount) {
   const packs = PACKS.map((p) => `<button class="${c.packs.includes(p.id) ? 'on' : ''}" data-a="cfgPack" data-v="${p.id}">${p.emoji} ${p.name}${p.id === 'custom' ? ` (${customCount})` : ''}</button>`).join('');
@@ -981,8 +1025,9 @@ const editCfg = () => (online() ? NET.cfg : cfg);
 
 function setupHTML() {
   const rows = bots.map((b, i) => `<div class="botrow"><span class="av">🤖</span><span class="nm2">${BOT_NAMES[i]}</span>${seg(LEVELS, b.level, `botLevel${i}`)}<button class="btn gray small" data-a="botRemove" data-v="${i}" ${bots.length <= 1 ? 'disabled' : ''} aria-label="Remove">❌</button></div>`).join('');
+  autoMode(cfg, bots.length + 1);
   return `<h2>🤖 Play vs computers</h2>
-    ${modeHTML(cfg, true)}
+    ${modeHTML(cfg, true, bots.length + 1)}
     <h3>Computer players</h3>${rows}
     ${bots.length < MAX_PLAYERS - 1 ? '<div class="row" style="margin-top:6px"><button class="btn gray small" data-a="botAdd">➕ Add a computer</button></div>' : ''}
     <div class="step"><span>👶 Easy mode for me</span>${seg([[0, 'Off'], [1, 'On']], easyOn ? 1 : 0, 'easySet')}</div>
@@ -1001,7 +1046,7 @@ function lobbyHTML() {
     <div style="margin:14px 0">${people}</div>
     ${NET.media ? `<div class="row"><button class="btn ${NET.media.mic ? 'go' : 'gray'} small" data-a="mic">${NET.media.mic ? '🎤 Mic is on' : '🔇 Turn on mic'}</button><button class="btn ${NET.media.cam ? 'go' : 'gray'} small" data-a="cam">${NET.media.cam ? '📷 Camera is on' : '📷 Turn on camera'}</button></div>` : ''}
     <div class="step"><span>👶 Easy mode for me</span>${seg([[0, 'Off'], [1, 'On']], easyOn ? 1 : 0, 'easySet')}</div>
-    ${modeHTML(c, host)}
+    ${modeHTML(c, host, L.length)}
     ${settingsHTML(c, host, host ? customList.length : c.customCount || 0)}
     ${host ? `<div class="row"><button class="btn go" data-a="startOnline" ${L.length >= 2 ? '' : 'disabled'}>▶️ Start!</button></div>${L.length < 2 ? '<p class="soft">⏳ Waiting for someone to join…</p>' : ''}` : '<p class="soft">⏳ Waiting for the host to start…</p>'}
     <div class="row"><button class="btn gray small" data-a="askLeave">🚪 Leave</button></div>`;
@@ -1033,6 +1078,7 @@ function helpHTML() {
   <p>Tap <b>👶 Easy</b> to see some answers you can tap instead of typing. Careful: some are tricks!</p>
   <h3>👯 Match mode</h3>
   <p>The host can pick <b>👯 Match</b> instead of <b>🦄 Regular</b>. Now you want the <b>same</b> answers as everyone else! Match 1 person and you each get 1 point. Match 2 people and you each get 2 points. No match = 0.</p>
+  <p>With <b>2 players</b> the game picks 👯 Match for you: you’re a <b>🤝 team</b> with one score, trying to beat your best. With 3 or more it picks 🦄 Regular. The host can still change it.</p>
   <div class="ex">Letter <b>B</b>, 🐾 Animals:<br>You, Mom and Dad: <b>Bear</b> → 2 points each 👯<br>Grandpa: <b>Baboon</b> → 0 (nobody matched)</div>
   <h3>🔍 Checking</h3>
   <p>When time’s up, everyone checks the answers. Tap any answer to vote 👍 or 👎 on it, or to say it’s the <b>same</b> as someone else’s (like <b>Bears</b> and <b>Big Bear</b>). The game adds up the points. Tap <b>✅ Done checking</b> when you’re happy.</p>
@@ -1089,8 +1135,8 @@ async function act(a, v) {
     case 'delCat': removeCustom(v); return;
     case 'setup':
       if (isLocal() && S.phase !== 'over' || savedLocal()) { ui = 'confirmNew'; render(); return; }
-      rememberName(); ui = 'setup'; render(); return;
-    case 'newGame': endLocal(); rememberName(); ui = 'setup'; render(); return;
+      rememberName(); modePicked = false; ui = 'setup'; render(); return;
+    case 'newGame': endLocal(); rememberName(); modePicked = false; ui = 'setup'; render(); return;
     case 'askEnd': ui = 'confirmEnd'; render(); return;
     case 'endLocal': endLocal(); return;
     case 'startLocal': rememberName(); startLocal(); return;
@@ -1118,7 +1164,7 @@ async function act(a, v) {
     case 'cfgMode': case 'cfgCount': case 'cfgTime': case 'cfgLetters': case 'cfgCancel': case 'cfgBonus': case 'cfgEnd': case 'cfgValue': case 'cfgPack': {
       if (online() && !isHost()) return;
       const c = editCfg();
-      if (a === 'cfgMode') c.mode = v === 'match' ? 'match' : 'classic';
+      if (a === 'cfgMode') { c.mode = v === 'match' ? 'match' : 'classic'; modePicked = true; }
       else if (a === 'cfgCount') c.count = n;
       else if (a === 'cfgTime') c.time = n;
       else if (a === 'cfgLetters') c.allLetters = !!n;
