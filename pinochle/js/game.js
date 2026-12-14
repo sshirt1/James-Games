@@ -7,6 +7,9 @@ import { botBid, botTrump, botPlay } from './bot.js';
 
 export const SEAT_DIRS = ['South', 'West', 'North', 'East'];
 const BOT_NAMES = ['Herman', 'Selwin', 'Gramps', 'Sadie', 'Morty', 'Bubbie'];
+// Usual computer player for each seat (South, West, North, East). North is South's partner,
+// so in a one-player game your partner is Gramps and Herman and Selwin are the opponents.
+const SEAT_BOT_NAMES = ['Sadie', 'Herman', 'Gramps', 'Selwin'];
 
 export class GameHost {
   constructor({ onChange = () => {}, rng = Math.random, delays = {}, settings = {}, botsPass = false } = {}) {
@@ -32,7 +35,7 @@ export class GameHost {
   setSeat(i, patch) { Object.assign(this.s.seats[i], patch); this.changed(); }
   addBot(i, notify = true) {
     const used = new Set(this.s.seats.map((x) => x.name.replace(' 🤖', '')));
-    const name = BOT_NAMES.find((n) => !used.has(n)) || 'Bot';
+    const name = [SEAT_BOT_NAMES[i], ...BOT_NAMES].find((n) => !used.has(n)) || 'Bot';
     Object.assign(this.s.seats[i], { type: 'bot', name: name + ' 🤖', connected: true, token: null, userId: null });
     if (notify) this.changed();
   }
