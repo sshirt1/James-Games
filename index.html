@@ -54,20 +54,21 @@ footer{text-align:center;opacity:.6;font-size:14px;margin-top:36px}
 // ── The list of games. To add a game: put it in its own folder (with index.html
 //    and a 16:10 thumb.jpg) and add one entry here. Newest games go first.
 //    Use `emoji` for the little badge, or `icon` for an image instead.
-//    `section` puts the game in one of the SECTIONS below.
+//    `section` puts the game in one of the SECTIONS below: 'card', 'board' or 'kids'.
 const SECTIONS = [
-  { id: 'kids',  title: '🧸 Kids Games',          sub: 'Quick, fun games to tap and play.' },
-  { id: 'board', title: '🎲 Card & Board Games',  sub: 'Strategy games to play against the computer or with family.',
+  { id: 'card',  title: '🃏 Card Games',  sub: 'Card games to play against the computer or with family.',
     link: { href: 'stats/', label: '🏆 Family Stats' } },
+  { id: 'board', title: '🎲 Board Games', sub: 'Strategy board games to play against the computer or with family.' },
+  { id: 'kids',  title: '🧸 Kids Games',  sub: 'Quick, fun games to tap and play.' },
 ];
 const GAMES = [
-  { folder: 'chinese-patience', section: 'board', name: 'Chinese Patience', emoji: '🐉', color: '#c92a2a',
+  { folder: 'chinese-patience', section: 'card',  name: 'Chinese Patience', emoji: '🐉', color: '#c92a2a',
     blurb: 'Race to get rid of all your cards. Give some to the others!' },
-  { folder: 'casino',      section: 'board', name: 'Casino',       emoji: '♦️', color: '#14774a',
+  { folder: 'casino',      section: 'card',  name: 'Casino',       emoji: '♦️', color: '#14774a',
     blurb: 'Take cards that add up to yours and build big piles!' },
-  { folder: 'yaniv',       section: 'board', name: 'Yaniv',        emoji: '🃏', color: '#e8590c',
+  { folder: 'yaniv',       section: 'card',  name: 'Yaniv',        emoji: '🃏', color: '#e8590c',
     blurb: 'Get your cards super low, then shout YANIV!' },
-  { folder: 'pinochle',    section: 'board', name: 'Pinochle',     icon: 'pinochle/img/logo-180.png', color: '#1f7a4d',
+  { folder: 'pinochle',    section: 'card',  name: 'Pinochle',     icon: 'pinochle/img/logo-180.png', color: '#1f7a4d',
     blurb: 'Play Clabyosh with the family or the computer!' },
   { folder: 'tile-tycoon', section: 'board', name: 'Tile Tycoon',  emoji: '🏢', color: '#4c6ef5',
     blurb: 'Build companies, buy shares, and get rich in mergers!' },

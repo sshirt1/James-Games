@@ -7,7 +7,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#7a1f1f">
 <title>Chinese Patience</title>
-<meta name="claude:search" content="Chinese Patience is a competitive patience (solitaire) card game for 2 to 4 players with one deck, on iPad or the web, following the rules on pagat.com: play against up to 3 computer players (Easy, Medium or Hard), or online with room codes, where everyone uses their own device. Online games and stats can use the family accounts shared with Pinochle, Tile Tycoon and Yaniv. Four tableau rows and four Ace piles (foundations) are shared; each player has a face-down deck and their own pile. Build the Ace piles up by suit from the Ace, build the rows down in alternating colours (any card fills an empty row, and rows only move as a whole), and load cards onto other players' piles when they are the same suit and one up or down. Turn over deck cards one at a time; a card that fits nowhere goes on your own pile and ends your turn. The first to get rid of every card wins. Rule options from Pagat's variations: same number allowed on piles, which cards must go on an Ace pile, deck card always showing, and keep going when a card fits your own pile. Kid help: spots that fit glow, a hint button, a warning before ending your turn by mistake, and an illustrated how-to-play. Autosaves.">
+<meta name="claude:search" content="Chinese Patience is a competitive patience (solitaire) card game for 2 to 4 players with one deck, on iPad or the web, following the rules on pagat.com: play against up to 3 computer players (Easy, Medium or Hard), or online with room codes, where everyone uses their own device. Online games and stats can use the family accounts shared with Pinochle, Tile Tycoon and Yaniv. Four tableau rows and four Ace piles (foundations) are shared; each player has a face-down deck and their own pile. Build the Ace piles up by suit from the Ace, build the rows down in alternating colours (any card fills an empty row, and rows only move as a whole), and load cards onto other players' piles when they are the same suit and one up or down. Turn over deck cards one at a time; a card that fits nowhere goes on your own pile and ends your turn. The first to get rid of every card wins. Rule options from Pagat's variations: same number allowed on piles, which cards must go on an Ace pile, deck card always showing, and keep going when a card fits your own pile. Kid help: spots that fit glow, a hint button, a warning before ending your turn by mistake, and an illustrated how-to-play. Autosaves. Online players can turn on a microphone and camera (video shows where their avatar is), and signed-in players show their family-account cartoon avatar, which they can change with the 🎨 Avatar button.">
 <link rel="icon" href="../icon-512.png">
 <link rel="apple-touch-icon" href="../icon-512.png">
 <style>
@@ -124,6 +124,14 @@ header h1{margin:0;font-size:24px;white-space:nowrap}
 .step button{width:54px;height:54px;font-size:30px;font-weight:800;background:#1971c2;box-shadow:0 4px 0 #0b4a85}
 .step .v{min-width:44px;font-size:30px}
 .acct{background:rgba(255,255,255,.08);border-radius:14px;padding:10px;margin:8px 0}
+.av,.meav{position:relative}
+.meav{font-size:30px;line-height:1;display:inline-flex;align-items:center}
+.has-video{min-width:80px;min-height:60px;display:flex;align-items:center;justify-content:center}
+.has-video>:not(video.cam){visibility:hidden}
+video.cam{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:80px;height:60px;object-fit:cover;border-radius:12px;background:#000;box-shadow:0 2px 8px rgba(0,0,0,.4)}
+video.cam.mirror{transform:translate(-50%,-50%) scaleX(-1)}
+.icon.on{background:#2bb673}
+.avbtn{width:56px;height:56px;padding:0;border:3px solid rgba(255,255,255,.7);border-radius:50%;background:rgba(255,255,255,.15);font-size:28px;cursor:pointer;overflow:hidden;vertical-align:middle}
 .note{color:var(--gold);font-weight:700}
 .soft{color:var(--muted);font-weight:400}
 .link{background:none;color:#a5d8ff;text-decoration:underline;padding:4px;font-size:15px}
@@ -207,6 +215,8 @@ header h1{margin:0;font-size:24px;white-space:nowrap}
     <h1>🐉<span> Chinese Patience</span></h1>
     <div id="status"></div>
     <span id="roomTag"></span>
+    <button class="icon" id="micBtn" aria-label="Microphone" style="display:none">🔇</button>
+    <button class="icon" id="camBtn" aria-label="Camera" style="display:none">🚫</button>
     <button class="icon" id="scoreBtn" aria-label="Scores">📋</button>
     <button class="icon" id="helpBtn" aria-label="How to play">❓</button>
     <button class="icon" id="menuBtn" aria-label="Menu">☰</button>
@@ -222,6 +232,7 @@ header h1{margin:0;font-size:24px;white-space:nowrap}
 <div id="overlay"><div class="modal" id="modal"></div></div>
 <div id="shout"></div>
 <div id="toast"></div>
+<div id="audio" hidden></div>
 <!-- Online play and family accounts reuse Pinochle's libraries and sign-in, like Yaniv and Tile Tycoon. -->
 <script src="../pinochle/vendor/peerjs.min.js"></script>
 <script src="../pinochle/vendor/supabase.js"></script>
