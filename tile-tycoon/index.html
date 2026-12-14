@@ -7,7 +7,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#14213d">
 <title>Tile Tycoon</title>
-<meta name="claude:search" content="Tile Tycoon is a turn-based board game of building companies and trading shares, for 2 to 6 players on iPad or the web, against computer players or pass-and-play with people. Play solo against computers, pass-and-play, or online with each person on their own device (room codes, family accounts shared with Pinochle, and voice chat over the microphone). Players place lettered tiles (1A to 12I) on a 12 by 9 grid; tiles next to each other start one of seven companies (Rocket, Pizza, Dragon, Wave, Circus, Diamond, Crown), grow them, and merge a smaller company into a bigger one. Players buy up to three shares a turn; when a company is swallowed its biggest and second-biggest shareholders earn bonuses and everyone sells, trades two-for-one, or keeps their shares. The richest player at the end wins. Autosaves.">
+<meta name="claude:search" content="Tile Tycoon is a turn-based board game of building companies and trading shares, for 2 to 6 players on iPad or the web. Play offline against computers, or online with each person on their own device (room codes, family accounts shared with Pinochle, voice chat, screen sharing, a board-screen mode for a TV, and secret or shown share counts). During mergers players can peek at the board and see the surviving company's new share price, shares left and top owners. Players place lettered tiles (1A to 12I) on a 12 by 9 grid; tiles next to each other start one of seven companies (Rocket, Pizza, Dragon, Wave, Circus, Diamond, Crown), grow them, and merge a smaller company into a bigger one. Players buy up to three shares a turn; when a company is swallowed its biggest and second-biggest shareholders earn bonuses and everyone sells, trades two-for-one, or keeps their shares. The richest player at the end wins. Autosaves.">
 <link rel="icon" href="../icon-512.png">
 <link rel="apple-touch-icon" href="../icon-512.png">
 <style>
@@ -109,8 +109,41 @@ tr.off td{opacity:.45}
 .away{font-size:12px;background:#5c6b91;border-radius:6px;padding:1px 5px;vertical-align:2px}
 .lob{background:rgba(255,255,255,.07);border-radius:12px;padding:6px 10px;text-align:left}
 .nm2{flex:1;font-size:20px;font-weight:700}
+#shareBtn.on{background:#2bb673}
+.soft{color:var(--muted);font-weight:400}
+.hint{font-size:13px;color:var(--muted);margin-top:6px}
+.pic{font-size:24px}
+#mine{display:flex;gap:10px;justify-content:center;align-items:center;flex-wrap:wrap;font-weight:700}
+#mine:empty{display:none}
+#mine span span{background:rgba(255,255,255,.1);border-radius:8px;padding:2px 6px;margin:0 2px}
+.facts{text-align:left;background:rgba(255,255,255,.07);border-radius:14px;padding:10px 14px;margin:10px 0;font-size:16px;line-height:1.5}
+#peekBar{position:fixed;left:50%;top:78px;transform:translateX(-50%);z-index:15;display:none}
+#peekBar.show{display:block}
+#peekBar .btn{box-shadow:0 5px 0 #1d7f50,0 10px 30px rgba(0,0,0,.5)}
+#screens{position:fixed;right:12px;bottom:12px;z-index:12;display:flex;flex-direction:column;gap:8px;align-items:flex-end}
+.shot{background:#0d1730;border-radius:14px;overflow:hidden;width:300px;box-shadow:0 10px 30px rgba(0,0,0,.5)}
+.shot.big{width:min(92vw,1000px)}
+.shot video{display:block;width:100%;background:#000}
+.shotbar{display:flex;align-items:center;gap:6px;padding:4px 6px 4px 10px;font-size:14px}
+.shotbar b{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.shotbar button{width:40px;height:40px;background:rgba(255,255,255,.12);font-size:18px;border-radius:10px}
+/* Hand view: the board is hidden on this device (it's on the TV), so tiles and shares get the space. */
+body.handview #boardWrap{display:none}
+body.handview #bar{grid-row:2;justify-content:center;gap:16px}
+body.handview .tile{width:110px;height:92px;font-size:34px}
+body.handview #mine{font-size:24px}
+body.handview #msg{font-size:24px}
+/* Board screen (TV): no hand, bigger board and text. */
+body.tv #hand,body.tv #actions,body.tv #mine{display:none}
+body.tv #bar{min-height:0}
+body.tv #msg{font-size:26px}
+body.tv #turnBox{font-size:26px}
+body.tv #side{font-size:20px}
+body.tv .pl .nm,body.tv .pl .cash{font-size:22px}
+body.tv #app{grid-template-columns:1fr 430px}
 @media (max-width:900px){
   #roomTag{display:none}
+  body.handview .tile{width:84px;height:76px;font-size:28px}
   body{overflow:auto}
   #app{display:block;height:auto}
   #side{padding:8px 12px 30px}
@@ -127,12 +160,14 @@ tr.off td{opacity:.45}
     <div id="turnBox"></div>
     <span id="roomTag"></span>
     <button class="icon" id="micBtn" aria-label="Microphone" style="display:none">🔇</button>
+    <button class="icon" id="shareBtn" aria-label="Share my screen" style="display:none">🖥️</button>
+    <button class="icon" id="viewBtn" aria-label="Show or hide the board" style="display:none">📋</button>
     <button class="icon" id="speedBtn" aria-label="Speed">🐢</button>
     <button class="icon" id="helpBtn" aria-label="How to play">❓</button>
     <button class="icon" id="newBtn" aria-label="New game">🔄</button>
   </header>
   <div id="boardWrap"><div id="board"></div></div>
-  <div id="bar"><div id="msg"></div><div id="hand"></div><div id="actions"></div></div>
+  <div id="bar"><div id="msg"></div><div id="mine"></div><div id="hand"></div><div id="actions"></div></div>
   <aside id="side">
     <div class="card"><h3>Players</h3><div id="players"></div></div>
     <div class="card"><h3>Companies</h3><table id="companies"></table></div>
@@ -142,6 +177,8 @@ tr.off td{opacity:.45}
 <div id="overlay"><div class="modal" id="modal"></div></div>
 <div id="toast"></div>
 <div id="audio" hidden></div>
+<div id="screens"></div>
+<div id="peekBar"><button class="btn go" data-a="unpeek">↩️ Back to my choice</button></div>
 <!-- Online play and family accounts reuse Pinochle's libraries and sign-in, so one account works for both games. -->
 <script src="../pinochle/vendor/peerjs.min.js"></script>
 <script src="../pinochle/vendor/supabase.js"></script>
