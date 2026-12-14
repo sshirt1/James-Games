@@ -42,6 +42,6 @@ Stats live in the same Supabase project as Pinochle's accounts. All tables and f
 1. In Supabase, open **SQL Editor → New query**.
 2. Paste all of [`supabase/mind_match.sql`](supabase/mind_match.sql) and click **Run**. It's safe to run again.
 
-Until then the game works normally. The Stats screen says stats aren't switched on yet, and finished games are kept on the device and sent once stats are set up. The Family Stats page (`stats/`) picks up `mind_match_leaderboard()` automatically.
+Until then the game works normally. The Stats screen says stats aren't switched on yet, and finished games are kept on the device and sent once stats are set up. The Leaderboard page (`stats/`) picks up `mind_match_leaderboard()` automatically.
 
 **Security:** anyone can read stats. Games can only be added through `mind_match_report_game`, only by a signed-in player who sat at that table, and each game is recorded once. Places are worked out on the server from the final scores.

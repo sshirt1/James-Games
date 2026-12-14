@@ -22,7 +22,7 @@ const ROUNDS = [3, 5, 8, 10];
 const TARGETS = [10, 20, 30, 50];
 
 function loadJSON(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }
-const DEFAULT_CFG = { count: 6, time: 120, allLetters: false, packs: ['easy'], cancel: true, bonus: false, endType: 'rounds', endValue: 5 };
+const DEFAULT_CFG = { mode: 'classic', count: 6, time: 120, allLetters: false, packs: ['easy'], cancel: true, bonus: false, endType: 'rounds', endValue: 5 };
 const cfg = Object.assign({}, DEFAULT_CFG, loadJSON(CFG_KEY) || {});
 let bots = loadJSON(BOTS_KEY) || [{ level: 'medium' }, { level: 'easy' }];
 let easyOn = localStorage.getItem(EASY_KEY) === '1';
@@ -33,6 +33,7 @@ const myToken = localStorage.getItem(TOKEN_KEY);
 let S = null;          // the game (on a joined device: the host's copy, with other lists hidden while writing)
 let mine = [];         // my answers this round
 let mineKey = '';      // which game and round `mine` belongs to
+let sheet = null;       // the answer being looked at closely while checking: { p, c }
 let ui = 'menu';       // screen on top: 'menu' | 'setup' | 'custom' | 'stats' | 'help' | 'confirmLeave' | 'confirmNew' | null
 let uiBack = null;
 let statsView = null;
@@ -75,8 +76,9 @@ const savedLocal = () => { const x = loadJSON(LOCAL_KEY); return x && x.S && x.S
 
 /* ───────── the game loop (on the device that runs the game) ───────── */
 function pump() {
+  if (isHost() && NET.lobby) autoMode(NET.cfg, NET.lobby.length);
   if (runsGame() && S && S.phase === 'write' && mySeat() != null && mineKey === roundKey()) E.setAnswers(S, mySeat(), mine);
-  save(); broadcast(); syncMine(); render(); sounds(); maybeReport();
+  recordTeam(); save(); broadcast(); syncMine(); render(); sounds(); maybeReport();
 }
 let pumpTimer = 0;
 function pumpSoon() { clearTimeout(pumpTimer); pumpTimer = setTimeout(pump, 350); }
@@ -100,8 +102,9 @@ function tick() {
     const grace = isHost() ? 1500 : 0; // let the last answers from other devices arrive
     const humansDone = now >= S.goAt && E.allDone(S, awaySeats()) && S.players.some((p, k) => p.kind === 'human' && S.done[k]);
     if (now >= S.endsAt + grace || humansDone) finishWriting();
-  } else if (S.phase === 'vote' && E.votesDone(S, awaySeats()) && !voteTimer) {
-    voteTimer = setTimeout(() => { voteTimer = 0; if (S && S.phase === 'vote' && E.votesDone(S, awaySeats())) { E.finishVotes(S); pump(); } }, 900);
+  } else if (S.phase === 'vote' && E.checkDone(S, awaySeats()) && !voteTimer) {
+    // everyone has tapped ✅ Done checking
+    voteTimer = setTimeout(() => { voteTimer = 0; if (S && S.phase === 'vote' && E.checkDone(S, awaySeats())) { E.finishVotes(S); pump(); } }, 600);
   }
 }
 setInterval(tick, 250);
@@ -129,6 +132,12 @@ function handle(seat, msg) {
       return err;
     }
     case 'endVotes': if (seat !== 0) return 'Only the host can stop the voting.'; E.finishVotes(S); pump(); return null;
+    case 'checked': E.setChecked(S, seat, !!msg.on); pump(); return null;
+    case 'same': {
+      const err = E.setSame(S, seat, msg.c | 0, msg.p | 0, msg.q | 0, !!msg.on);
+      if (!err) pump();
+      return err;
+    }
     case 'endNow': if (seat !== 0) return 'Only the host can stop the timer.'; finishWriting(); return null;
     case 'next': {
       if (seat !== 0) return 'Only the host can start the next round.';
@@ -237,7 +246,7 @@ async function hostGame(resume) {
         else Object.assign(p, { away: true, peerId: null });
       });
     } else {
-      NET.cfg = { ...cfg };
+      NET.cfg = { ...cfg }; modePicked = false;
       NET.lobby = [lobbySeat({ name: myName(), host: true, token: myToken, userId: account.user?.id || null, peerId: peer.id })];
     }
     ui = null; setURL({ host: code });
@@ -530,11 +539,11 @@ function maybeReport() {
   const done = loadJSON(DONE_KEY) || [];
   if (done.includes(S.id)) { lastReport = lastReport || 'sent'; return; }
   const g = {
-    id: S.id, online: !S.local, cats: S.cfg.count, seconds: S.cfg.time, rounds: S.round, endType: S.cfg.endType, endValue: S.cfg.endValue,
-    cancel: S.cfg.cancel, bonus: S.cfg.bonus, startedAt: S.startedAt,
+    id: S.id, online: !S.local, mode: S.cfg.mode, cats: S.cfg.count, seconds: S.cfg.time, rounds: S.round, endType: S.cfg.endType, endValue: S.cfg.endValue,
+    cancel: S.cfg.cancel, bonus: S.cfg.bonus, team: !!S.team, startedAt: S.startedAt,
     players: S.players.map((p, k) => ({
       userId: p.kind === 'bot' ? null : p.userId || null, name: p.name, isBot: p.kind === 'bot', level: p.kind === 'bot' ? p.level : null,
-      score: S.scores[k], good: p.stats.good, unique: p.stats.unique, bonus: p.stats.bonus, best: p.stats.best,
+      score: S.scores[k], good: p.stats.good, unique: p.stats.unique, bonus: p.stats.bonus, best: p.stats.best, matches: p.stats.matches || 0,
     })),
   };
   try { localStorage.setItem(DONE_KEY, JSON.stringify([...done, S.id].slice(-50))); } catch (e) { /* */ }
@@ -610,13 +619,15 @@ function statsHTML() {
         <div class="stat"><b>${s.wins} / ${s.games}</b><span>🏆 games won (${pct(s.winPct)})</span></div>
         <div class="stat"><b>${s.onlineWins} / ${s.onlineGames}</b><span>🌐 online games won</span></div>
         <div class="stat"><b>${s.answers}</b><span>✅ good answers</span></div>
-        <div class="stat"><b>${s.unique}</b><span>🦄 answers nobody else had</span></div>
+        <div class="stat"><b>${s.unique}</b><span>🎯 answers that scored</span></div>
+        <div class="stat"><b>${s.matches ?? 0}</b><span>👯 matches with others</span></div>
         <div class="stat"><b>${s.bonus}</b><span>⭐ bonus points</span></div>
         <div class="stat"><b>${s.bestRound}</b><span>🚀 best round</span></div>
+        ${s.teamGames ? `<div class="stat"><b>${s.bestTeam}</b><span>🤝 best team score (${s.teamGames} team games)</span></div>` : ''}
       </div>`;
       if (d.recent.length) {
         h += '<h4>Recent games</h4><table class="stable"><tr><th>Date</th><th>Place</th><th>Score</th><th>Players</th></tr>'
-          + d.recent.map((r) => `<tr><td>${day(r.ended_at)} ${r.online ? '🌐' : '🤖'}</td><td>${placeTxt(r.place)}</td><td>${r.score}</td><td style="text-align:left">${r.table.map((p) => (p.bot ? '🤖 ' : '') + esc(p.name)).join(', ')}</td></tr>`).join('') + '</table>';
+          + d.recent.map((r) => `<tr><td>${day(r.ended_at)} ${r.online ? '🌐' : '🤖'}</td><td>${r.team ? '🤝 team' : placeTxt(r.place)}</td><td>${r.score}</td><td style="text-align:left">${r.table.map((p) => (p.bot ? '🤖 ' : '') + esc(p.name)).join(', ')}</td></tr>`).join('') + '</table>';
       }
     }
   } else if (account.enabled) h += '<p class="soft">🔑 Sign in from the menu to get your own stats.</p>';
@@ -636,6 +647,7 @@ function render() {
   renderPlayers();
   renderList();
   renderModal();
+  renderSheet();
   renderMedia();
 }
 
@@ -651,15 +663,20 @@ function renderTop() {
         const wait = S.players.map((p, k) => k).filter((k) => S.players[k].kind === 'human' && !S.done[k] && !S.players[k].away && k !== mySeat());
         t = wait.length ? `⏳ Waiting for ${wait.map((k) => esc(S.players[k].name)).join(', ')}` : '✅ Done!';
       } else t = `✍️ Words that start with <b>${S.letter}</b>`;
-    } else if (S.phase === 'vote') t = '🗳️ Do they count?';
+    } else if (S.phase === 'vote') {
+      const wait = S.players.map((p, k) => k).filter((k) => S.players[k].kind === 'human' && !S.players[k].away && !S.checked?.[k] && k !== mySeat());
+      t = S.checked?.[mySeat()] ? (wait.length ? `⏳ Waiting for ${wait.map((k) => esc(S.players[k].name)).join(', ')}` : '✅ Done!') : '🔍 Check the answers';
+    }
     else if (S.phase === 'reveal') t = `⭐ Round ${S.round} scores`;
+    else if (S.team) t = `🤝 Team score: ${S.scores[0]}!`;
     else t = `🏆 ${esc(S.winners.map(nameOf).join(' & '))} win${S.winners.length === 1 && S.winners[0] !== mySeat() ? 's' : ''}!`;
   } else if (NET.lobby) t = `🌐 Room ${esc(NET.code)}`;
   $('turnBox').innerHTML = t;
 }
 
+const modeTxt = (m) => (m === 'match' ? '👯 Match' : '🦄 Regular');
 function roundTxt() {
-  return S.cfg.endType === 'rounds' ? `Round ${S.round} of ${S.cfg.endValue}` : `Round ${S.round} · first to ${S.cfg.endValue}`;
+  return modeTxt(S.cfg.mode) + ' · ' + (S.cfg.endType === 'rounds' ? `Round ${S.round} of ${S.cfg.endValue}` : `Round ${S.round} · first to ${S.cfg.endValue}`);
 }
 function renderBar() {
   if (!S) { $('bar').innerHTML = ''; return; }
@@ -721,6 +738,7 @@ function renderPlayers() {
     let st = '';
     if (p.away) st = '💤';
     else if (S.phase === 'write') st = (S.done[k] ? '✅ ' : '✏️ ') + `${k === me ? mine.filter((a) => E.norm(a)).length : filledN(k)}/${S.cats.length}`;
+    else if (S.phase === 'vote' && p.kind === 'human') st = S.checked?.[k] ? '✅' : '🔍';
     return `<div class="pl ${k === me ? 'me' : ''}"><span class="av" data-vid="${k}">${pAvatar(p)}</span><span class="nm">${esc(nameOf(k))}${mediaTags(p)}</span><span class="st">${st}</span><span class="sc">${S.scores[k]}</span></div>`;
   }).join('');
 }
@@ -776,17 +794,28 @@ function renderModal() {
   $('overlay').classList.toggle('show', !!h);
 }
 
-// Checking (votes) and the round's scores.
+// Checking the answers (phase 'vote') and the round's scores ('reveal', 'over').
+// Tap any answer to vote on it, or to say which answers are the same (see sheetHTML).
+const GROUP_COLORS = ['#ff922b', '#22b8cf', '#f06595', '#94d82d', '#cc5de8', '#fcc419', '#4dabf7', '#ff6b6b'];
+const isBoss = () => isHost() || isLocal();
+function statusOf(k, ci) { return S.phase === 'vote' ? E.verdict(S, k, ci) : S.checks[k][ci].status; }
+// A colored "👯" tag: answers with the same color count as the same answer.
+function sameTag(k, ci) {
+  const others = E.sameAs(S, ci, k);
+  if (!others.length) return '';
+  const color = GROUP_COLORS[S.same[ci][k] % GROUP_COLORS.length];
+  return `<span class="same" style="background:${color}">👯${others.length + 1}</span>`;
+}
 function resultsHTML() {
   const me = mySeat(), phase = S.phase, away = awaySeats();
-  const voting = phase === 'vote', final = phase === 'over';
+  const voting = phase === 'vote', final = phase === 'over', match = S.cfg.mode === 'match';
   const L = S.last;
-  let h = `<h2>${voting ? '🗳️ Do they count?' : final ? '🏆 Game over!' : `⭐ Round ${S.round}`} <span class="tile" style="display:inline-grid;width:52px;height:52px;font-size:36px;border-radius:12px;vertical-align:middle;box-shadow:0 4px 0 var(--golddk)">${S.letter}</span></h2>`;
+  const people = S.players.filter((p, k) => p.kind === 'human' && !away.includes(k)).length;
+  let h = `<h2>${voting ? '🔍 Check the answers' : final ? '🏆 Game over!' : `⭐ Round ${S.round}`} <span class="tile" style="display:inline-grid;width:52px;height:52px;font-size:36px;border-radius:12px;vertical-align:middle;box-shadow:0 4px 0 var(--golddk)">${S.letter}</span> <span class="modechip">${modeTxt(S.cfg.mode)}</span></h2>`;
   if (voting) {
-    const solo = S.players.filter((p, k) => p.kind === 'human' && !away.includes(k)).length === 1;
-    h += `<p>${solo ? 'The game doesn’t know these words. <b>You decide:</b> 👍 counts, 👎 doesn’t.' : 'The game doesn’t know the yellow ones. Vote! 👍 counts, 👎 doesn’t. A tie counts.'}</p>`;
-  }
-  if (isHost() || isLocal()) h += '<p class="soft" style="font-size:14px">Host: tap ✅ or ❌ on an answer to change it.</p>';
+    h += `<p>🟨 <b>Yellow</b> ones: the game doesn’t know them. ${people === 1 ? 'You decide: 👍 counts, 👎 doesn’t.' : 'Vote! 👍 counts, 👎 doesn’t. A tie counts.'}</p>
+      <p class="soft" style="font-size:16px">👆 Tap <b>any</b> answer to vote on it, or to say it’s the <b>same</b> as someone else’s (👯 same color = same answer).</p>`;
+  } else if (!final) h += '<p class="soft" style="font-size:15px">👆 Tap an answer to change which answers are the same.' + (isBoss() ? ' Host: you can also make an answer count or not.' : '') + '</p>';
   h += '<div class="vcats">';
   S.cats.forEach((c, ci) => {
     h += `<div class="vc"><div class="vh">${ci + 1}. ${catLabel(c)}</div>`;
@@ -795,36 +824,56 @@ function resultsHTML() {
       const who = `<span class="who"><span class="av" style="font-size:18px">${pAvatar(p)}</span>${esc(nameOf(k))}</span>`;
       if (x.status === 'empty') { h += `<div class="ans">${who}<span class="w none">—</span></div>`; return; }
       const fixed = x.word && !x.flipped && !E.forms(E.norm(x.text)).includes(E.norm(x.word).replace(/ /g, '')) ? `<small>✨ ${esc(x.word)}</small>` : '';
-      const tap = (isHost() || isLocal()) && x.status !== 'vote' ? ` data-a="flip" data-v="${k}|${ci}"` : '';
+      const st = statusOf(k, ci);
       let mark = '', cls = '', wcls = '';
-      if (x.status === 'vote') {
+      if (voting) {
         const t = E.tally(S, k, ci), v = (S.votes[`${k}.${ci}`] || {})[me];
+        const unknown = x.init === 'vote';
         const canVote = me != null && E.voters(S, k, away).includes(me);
-        mark = `<span class="vote">${canVote ? `<button class="${v === 1 ? 'on' : ''}" data-a="vote" data-v="${k}|${ci}|1" aria-label="Counts">👍</button><button class="${v === 0 ? 'on' : ''}" data-a="vote" data-v="${k}|${ci}|0" aria-label="Doesn't count">👎</button>` : ''}<span class="cnt">👍${t.yes} 👎${t.no}</span></span>`;
-        cls = 'need';
-      } else if (voting) {
-        mark = `<button class="mark ${x.status === 'ok' ? 'good' : 'bad'} ${x.flipped ? 'flip' : ''}"${tap}>${x.status === 'ok' ? '✅' : x.why === 'letter' ? `❌ not ${S.letter}` : '❌'}</button>`;
+        const cnt = t.yes || t.no ? `<span class="cnt">👍${t.yes} 👎${t.no}</span>` : '';
+        if (unknown) {
+          cls = 'need';
+          mark = `<span class="vote">${canVote ? `<button class="${v === 1 ? 'on' : ''}" data-a="vote" data-v="${k}|${ci}|1" aria-label="Counts">👍</button><button class="${v === 0 ? 'on' : ''}" data-a="vote" data-v="${k}|${ci}|0" aria-label="Doesn't count">👎</button>` : ''}${cnt}</span>`;
+        } else {
+          mark = `${cnt}<span class="mark ${st === 'ok' ? 'good' : 'bad'} ${x.flipped ? 'flip' : ''}">${st === 'ok' ? '✅' : x.why === 'letter' && st === x.init ? `❌ not ${S.letter}` : '❌'}${v === 1 ? ' 👍' : v === 0 ? ' 👎' : ''}</span>`;
+        }
+        if (st === 'bad') wcls = 'out';
       } else {
         const pts = L.pts[k][ci];
-        if (x.status !== 'ok') { mark = `<button class="mark bad ${x.flipped ? 'flip' : ''}"${tap}>❌${x.why === 'letter' && !x.flipped ? ` not ${S.letter}` : ''}</button>`; wcls = 'out'; }
-        else if (L.dup[k][ci] && !pts) { mark = `<button class="mark same ${x.flipped ? 'flip' : ''}"${tap}>👯 0</button>`; wcls = 'out'; }
-        else mark = `<button class="mark good ${x.flipped ? 'flip' : ''}"${tap}>+${pts}${pts > 1 ? ' ⭐' : ''}${L.dup[k][ci] ? ' 👯' : ''}</button>`;
+        if (x.status !== 'ok') { mark = `<span class="mark bad ${x.flipped ? 'flip' : ''}">❌${x.why === 'letter' && !x.flipped ? ` not ${S.letter}` : ''}</span>`; wcls = 'out'; }
+        else if (match) mark = pts ? `<span class="mark good">+${pts} 👯</span>` : '<span class="mark">0</span>';
+        else if (L.dup[k][ci] && !pts) { mark = '<span class="mark same">👯 0</span>'; wcls = 'out'; }
+        else mark = `<span class="mark good">+${pts}${pts > 1 ? ' ⭐' : ''}${L.dup[k][ci] ? ' 👯' : ''}</span>`;
       }
-      h += `<div class="ans ${cls}">${who}<span class="w ${wcls}">${esc(x.text)}${fixed}</span>${mark}</div>`;
+      h += `<div class="ans tap ${cls}" data-a="${final ? '' : 'ans'}" data-v="${k}|${ci}">${who}<span class="w ${wcls}">${esc(x.text)}${fixed}</span>${sameTag(k, ci)}${mark}</div>`;
     });
     h += '</div>';
   });
   h += '</div>';
   if (voting) {
     const left = E.voteItems(S).filter(({ p, c }) => me != null && E.voters(S, p, away).includes(me) && !(me in (S.votes[`${p}.${c}`] || {}))).length;
-    h += `<p class="soft">${left ? `👆 ${left} more to vote on.` : '⏳ Waiting for the others to vote…'}</p>`;
-    if (isHost() || isLocal()) h += '<div class="row"><button class="btn go" data-a="endVotes">✅ Done voting</button></div>';
+    const mineDone = !!S.checked?.[me];
+    const waiting = S.players.map((p, k) => k).filter((k) => S.players[k].kind === 'human' && !away.includes(k) && !S.checked?.[k]);
+    h += `<p class="soft">${left ? `👆 ${left} yellow answer${left === 1 ? '' : 's'} to vote on.` : '👍 You’ve voted on all the yellow ones.'}${!mineDone || people === 1 ? '' : ` ⏳ Waiting for ${waiting.map((k) => esc(S.players[k].name)).join(', ') || '…'}`}</p>`;
+    h += '<div class="row">' + (me == null ? '' : mineDone ? '<button class="btn gray" data-a="checked" data-v="0">✏️ Keep checking</button>' : '<button class="btn go" data-a="checked" data-v="1">✅ Done checking</button>')
+      + (isHost() && people > 1 ? '<button class="btn gray small" data-a="endVotes">⏭️ Score it now</button>' : '') + '</div>';
     return h;
   }
-  h += `<p class="soft" style="font-size:15px">✅ = 1 point${S.cfg.bonus ? ' · ⭐ = bonus for extra words starting with the letter' : ''}${S.cfg.cancel ? ' · 👯 = same answer as someone else, so no points' : ''}</p>`;
-  // Standings
+  h += `<p class="soft" style="font-size:15px">${match ? '👯 Match mode: 1 point for each other person with the same answer · no match = 0'
+    : `✅ = 1 point${S.cfg.bonus ? ' · ⭐ = bonus for extra words starting with the letter' : ''}${S.cfg.cancel ? ' · 👯 = same answer as someone else, so no points' : ' · 👯 = same as someone else (still scores)'}`}</p>`;
+  // Standings (a 2-player Match game is one team)
+  if (S.team) {
+    h += `<div class="rank ${final ? 'win' : ''}"><span>🤝 ${S.players.map((p) => `<span class="av">${pAvatar(p)}</span>`).join('')} ${esc(S.players.map((_, k) => nameOf(k)).join(' & '))} <small>+${L.roundPts[0]} this round</small></span><b>${S.scores[0]}</b></div>`;
+    h += teamBestHTML(final);
+    if (final) {
+      if (isLocal()) h += '<div class="row"><button class="btn go" data-a="again">🔄 Play again</button><button class="btn gray" data-a="toMenu">☰ Menu</button></div>';
+      else h += isHost() ? '<div class="row"><button class="btn go" data-a="lobbyAgain">🔄 Play again</button><button class="btn gray" data-a="askLeave">🚪 Leave</button></div>'
+        : '<p class="soft">⏳ The host can start another game.</p><div class="row"><button class="btn gray" data-a="askLeave">🚪 Leave</button></div>';
+      return h + reportNote();
+    }
+  }
   const pl = E.places(S), order = S.players.map((_, k) => k).sort((a, b) => S.scores[b] - S.scores[a]);
-  h += `<h3>${final ? '🏆 Final scores' : '⭐ Scores'}</h3>` + order.map((k) => `<div class="rank ${final && pl[k] === 1 ? 'win' : ''}"><span>${placeTxt(pl[k])} <span class="av">${pAvatar(S.players[k])}</span> ${esc(nameOf(k))} <small>+${L.roundPts[k]} this round</small></span><b>${S.scores[k]}</b></div>`).join('');
+  if (!S.team) h += `<h3>${final ? '🏆 Final scores' : '⭐ Scores'}</h3>` + order.map((k) => `<div class="rank ${final && pl[k] === 1 ? 'win' : ''}"><span>${placeTxt(pl[k])} <span class="av">${pAvatar(S.players[k])}</span> ${esc(nameOf(k))} <small>+${L.roundPts[k]} this round</small></span><b>${S.scores[k]}</b></div>`).join('');
   if (final) {
     h += reportNote();
     if (isLocal()) h += '<div class="row"><button class="btn go" data-a="again">🔄 Play again</button><button class="btn gray" data-a="toMenu">☰ Menu</button></div>';
@@ -833,9 +882,73 @@ function resultsHTML() {
   } else {
     const last = E.isLastRound(S);
     h += `<p class="soft">${last ? 'That was the last round!' : S.cfg.endType === 'rounds' ? `${S.cfg.endValue - S.round} round${S.cfg.endValue - S.round === 1 ? '' : 's'} left.` : `First to ${S.cfg.endValue} wins.`}</p>`;
-    h += isHost() || isLocal() ? `<div class="row"><button class="btn go" data-a="next">${last ? '🏆 See who won' : '▶️ Next round'}</button></div>` : '<p class="soft">⏳ Waiting for the host…</p>';
+    h += isBoss() ? `<div class="row"><button class="btn go" data-a="next">${last ? (S.team ? '🤝 See our score' : '🏆 See who won') : '▶️ Next round'}</button></div>` : '<p class="soft">⏳ Waiting for the host…</p>';
   }
   return h;
+}
+
+// A 2-player Match team's best score, kept on this device for each pair and set of rules.
+const TEAM_KEY = 'letterLists.teamBest.v1';
+function teamKey() {
+  const who = S.players.map((p) => (p.kind === 'bot' ? 'bot:' + p.level : p.userId ? 'u:' + p.userId : 'n:' + String(p.name).trim().toLowerCase())).sort().join('+');
+  return `${who}|${S.cfg.count}|${S.cfg.time}|${S.cfg.endType}${S.cfg.endValue}`;
+}
+const teamBest = () => (loadJSON(TEAM_KEY) || {})[teamKey()] || null;
+// When a team game ends, remember it if it beat the pair's best. Each game counts once.
+function recordTeam() {
+  if (!S?.team || S.phase !== 'over') return;
+  const all = loadJSON(TEAM_KEY) || {}, key = teamKey(), rec = all[key];
+  if (rec && (rec.id === S.id || (rec.seen || []).includes(S.id))) return;
+  const seen = [...(rec?.seen || []), S.id].slice(-30);
+  all[key] = !rec || S.scores[0] > rec.score ? { score: S.scores[0], id: S.id, prev: rec ? rec.score : null, seen } : { ...rec, seen };
+  try { localStorage.setItem(TEAM_KEY, JSON.stringify(all)); } catch (e) { /* */ }
+}
+function teamBestHTML(final) {
+  const rec = teamBest(), sc = S.scores[0];
+  if (!final) return rec ? `<div class="rank"><span>🏆 Your best together</span><b>${rec.score}</b></div>` : '';
+  if (rec && rec.id === S.id) return rec.prev == null ? `<h3>🏆 Your first team record: ${sc}! Can you beat it next time?</h3>` : `<h3>🎉 NEW BEST! You beat ${rec.prev} by ${sc - rec.prev}!</h3>`;
+  if (rec) return sc === rec.score ? `<h3>🤝 You tied your best: ${rec.score}!</h3>` : `<h3>🏆 Your best is ${rec.score}. Only ${rec.score - sc} more to beat it!</h3>`;
+  return '';
+}
+
+// One answer up close: vote on it, and say which other answers are the same.
+function sheetHTML() {
+  const { p, c } = sheet, me = mySeat(), away = awaySeats();
+  const x = S.checks[p][c], cat = S.cats[c], voting = S.phase === 'vote';
+  const st = statusOf(p, c), match = S.cfg.mode === 'match';
+  let h = `<h3>${catLabel(cat)} · letter ${S.letter}</h3>
+    <div class="bigans"><span class="av">${pAvatar(S.players[p])}</span> <span>${esc(nameOf(p))}:</span> <b>${esc(x.text)}</b>${x.word && !x.flipped && !E.forms(E.norm(x.text)).includes(E.norm(x.word).replace(/ /g, '')) ? ` <small>✨ ${esc(x.word)}</small>` : ''}</div>`;
+  const why = x.init === 'vote' ? '🤔 The game doesn’t know this word.' : x.why === 'letter' ? `🔤 It doesn’t start with ${S.letter}.` : '📖 The game knows this one.';
+  h += `<p>${st === 'ok' ? '✅ <b>Counts</b>' : '❌ <b>Doesn’t count</b>'} <span class="soft">· ${why}${x.flipped ? ' · 🔄 the host changed it' : ''}</span></p>`;
+  if (voting) {
+    const t = E.tally(S, p, c), v = (S.votes[`${p}.${c}`] || {})[me];
+    const canVote = me != null && E.voters(S, p, away).includes(me);
+    h += canVote ? `<div class="row"><button class="btn ${v === 1 ? 'gold' : 'gray'}" data-a="vote" data-v="${p}|${c}|1">👍 Counts</button><button class="btn ${v === 0 ? 'gold' : 'gray'}" data-a="vote" data-v="${p}|${c}|0">👎 Doesn’t count</button></div>`
+      : '<p class="soft">You can’t vote on your own answer.</p>';
+    h += `<p class="soft" style="font-size:15px">Votes: 👍${t.yes} 👎${t.no}. More 👍 = counts, more 👎 = doesn’t. A tie keeps what the game said.</p>`;
+  }
+  if (isBoss()) h += `<div class="row"><button class="btn gray small" data-a="flip" data-v="${p}|${c}">🔄 Host: make it ${st === 'ok' ? '❌ not count' : '✅ count'}</button></div>`;
+  // the same as…
+  const others = S.players.map((_, k) => k).filter((k) => k !== p && S.checks[k][c].status !== 'empty');
+  h += `<h4>👯 Same answer as…</h4><p class="soft" style="font-size:15px">${match ? 'In 👯 Match mode, same answers score: 1 point for each other person who has it.' : S.cfg.cancel ? 'Same answers cancel out: nobody scores them.' : 'Same answers both still score.'} Tap to change.</p>`;
+  if (!others.length) h += '<p class="soft">Nobody else wrote anything here.</p>';
+  else {
+    const linked = E.sameAs(S, c, p);
+    h += '<div class="samelist">' + others.map((k) => {
+      const on = linked.includes(k);
+      return `<button class="samebtn ${on ? 'on' : ''}" data-a="same" data-v="${p}|${c}|${k}|${on ? 0 : 1}" ${me == null ? 'disabled' : ''}><span class="av">${pAvatar(S.players[k])}</span> ${esc(nameOf(k))}: <b>${esc(S.checks[k][c].text)}</b> <span class="yn">${on ? '👯 Same' : '➖ Different'}</span></button>`;
+    }).join('') + '</div>';
+  }
+  h += '<div class="row"><button class="btn go" data-a="sheetClose">👍 OK</button></div>';
+  return h;
+}
+function renderSheet() {
+  const ok = sheet && S && (S.phase === 'vote' || S.phase === 'reveal') && S.checks?.[sheet.p]?.[sheet.c] && sheet.key === roundKey() && !ui;
+  if (!ok) sheet = null;
+  const box = $('sheetBox'), keep = box.scrollTop;
+  box.innerHTML = ok ? sheetHTML() : '';
+  box.scrollTop = keep;
+  $('sheet').classList.toggle('show', !!ok);
 }
 
 function menuHTML() {
@@ -873,12 +986,28 @@ function accountHTML() {
 const seg = (opts, cur, a) => `<div class="seg">${opts.map(([v, label]) => `<button class="${String(v) === String(cur) ? 'on' : ''}" data-a="${a}" data-v="${v}">${label}</button>`).join('')}</div>`;
 
 // The host's choices (on the computer setup screen, or in the online lobby).
+// Regular or Match: big cards that explain each way to play.
+// Until the host taps one, the mode follows the number of players: 2 = Match (a team), 3 or more = Regular.
+let modePicked = false;
+const autoModeFor = (n) => (n === 2 ? 'match' : 'classic');
+function autoMode(c, n) { if (!modePicked) c.mode = autoModeFor(n); }
+const MODES = [
+  ['classic', '🦄 Regular', 'Think of answers <b>nobody else</b> has! 1 point for each good answer.'],
+  ['match', '👯 Match', 'Think like <b>everyone else</b>! Match 1 person = 1 point each. Match 2 people = 2 points each. No match = 0.'],
+];
+function modeHTML(c, edit, n) {
+  const team = c.mode === 'match' && n === 2;
+  const cards = MODES.filter(([id]) => edit || id === c.mode).map(([id, name, txt]) => `<button class="modecard ${c.mode === id ? 'on' : ''}" ${edit ? `data-a="cfgMode" data-v="${id}"` : 'disabled'}><b>${name}${c.mode === id ? ' ✓' : ''}</b><span>${txt}</span></button>`).join('');
+  const note = team ? '🤝 With 2 players, Match makes you a <b>team</b>: you always have the same score, so match as many as you can and beat your best!'
+    : edit && !modePicked ? `✨ Picked for ${n} players. (2 players: 👯 Match. 3 or more: 🦄 Regular.) Tap to change.` : '';
+  return `<h3>🎮 How to score</h3><div class="modes ${edit ? '' : 'one'}">${cards}</div>${note ? `<p class="soft" style="font-size:15px">${note}</p>` : ''}`;
+}
 function settingsHTML(c, edit, customCount) {
   const packs = PACKS.map((p) => `<button class="${c.packs.includes(p.id) ? 'on' : ''}" data-a="cfgPack" data-v="${p.id}">${p.emoji} ${p.name}${p.id === 'custom' ? ` (${customCount})` : ''}</button>`).join('');
   if (!edit) {
     const kinds = PACKS.filter((p) => c.packs.includes(p.id)).map((p) => `${p.emoji} ${p.name}`).join(', ');
     return `<div class="settings"><p class="soft">📋 ${c.count} categories · ⏱️ ${c.time / 60} min · 🔤 ${c.allLetters ? 'all letters' : 'no Q U V X Y Z'} · 📚 ${kinds}<br>
-      👯 ${c.cancel ? 'same answers cancel' : 'same answers both score'} · ⭐ ${c.bonus ? 'bonus words on' : 'no bonus words'} · 🏁 ${c.endType === 'rounds' ? `${c.endValue} rounds` : `first to ${c.endValue}`}</p></div>`;
+      ${c.mode === 'match' ? '' : `👯 ${c.cancel ? 'same answers cancel' : 'same answers both score'} · ⭐ ${c.bonus ? 'bonus words on' : 'no bonus words'} · `}🏁 ${c.endType === 'rounds' ? `${c.endValue} rounds` : `first to ${c.endValue}`}</p></div>`;
   }
   return `<div class="settings">
     <div class="step"><span>📋 Categories</span>${seg([[6, '6'], [9, '9'], [12, '12']], c.count, 'cfgCount')}</div>
@@ -886,8 +1015,8 @@ function settingsHTML(c, edit, customCount) {
     <div class="step"><span>📚 Kinds</span><div class="seg">${packs}</div></div>
     ${c.packs.includes('custom') && !customCount ? '<p class="note" style="font-size:15px">✏️ You haven’t made any categories yet. <button class="link" data-a="custom">Make some</button></p>' : ''}
     <div class="step"><span>🔤 Letters</span>${seg([[0, 'No Q U V X Y Z'], [1, 'All 26']], c.allLetters ? 1 : 0, 'cfgLetters')}</div>
-    <div class="step"><span>👯 Same answers</span>${seg([[1, 'Cancel out'], [0, 'Both score']], c.cancel ? 1 : 0, 'cfgCancel')}</div>
-    <div class="step"><span>⭐ Bonus words</span>${seg([[0, 'Off'], [1, 'On']], c.bonus ? 1 : 0, 'cfgBonus')}</div>
+    ${c.mode === 'match' ? '' : `<div class="step"><span>👯 Same answers</span>${seg([[1, 'Cancel out'], [0, 'Both score']], c.cancel ? 1 : 0, 'cfgCancel')}</div>
+    <div class="step"><span>⭐ Bonus words</span>${seg([[0, 'Off'], [1, 'On']], c.bonus ? 1 : 0, 'cfgBonus')}</div>`}
     <div class="step"><span>🏁 Game ends</span>${seg([['rounds', '🔁 After rounds'], ['points', '⭐ At a score']], c.endType, 'cfgEnd')}</div>
     <div class="step"><span>${c.endType === 'rounds' ? 'Rounds' : 'Points to win'}</span>${seg((c.endType === 'rounds' ? ROUNDS : TARGETS).map((v) => [v, `${v}`]), c.endValue, 'cfgValue')}</div>
   </div>`;
@@ -896,7 +1025,9 @@ const editCfg = () => (online() ? NET.cfg : cfg);
 
 function setupHTML() {
   const rows = bots.map((b, i) => `<div class="botrow"><span class="av">🤖</span><span class="nm2">${BOT_NAMES[i]}</span>${seg(LEVELS, b.level, `botLevel${i}`)}<button class="btn gray small" data-a="botRemove" data-v="${i}" ${bots.length <= 1 ? 'disabled' : ''} aria-label="Remove">❌</button></div>`).join('');
+  autoMode(cfg, bots.length + 1);
   return `<h2>🤖 Play vs computers</h2>
+    ${modeHTML(cfg, true, bots.length + 1)}
     <h3>Computer players</h3>${rows}
     ${bots.length < MAX_PLAYERS - 1 ? '<div class="row" style="margin-top:6px"><button class="btn gray small" data-a="botAdd">➕ Add a computer</button></div>' : ''}
     <div class="step"><span>👶 Easy mode for me</span>${seg([[0, 'Off'], [1, 'On']], easyOn ? 1 : 0, 'easySet')}</div>
@@ -915,6 +1046,7 @@ function lobbyHTML() {
     <div style="margin:14px 0">${people}</div>
     ${NET.media ? `<div class="row"><button class="btn ${NET.media.mic ? 'go' : 'gray'} small" data-a="mic">${NET.media.mic ? '🎤 Mic is on' : '🔇 Turn on mic'}</button><button class="btn ${NET.media.cam ? 'go' : 'gray'} small" data-a="cam">${NET.media.cam ? '📷 Camera is on' : '📷 Turn on camera'}</button></div>` : ''}
     <div class="step"><span>👶 Easy mode for me</span>${seg([[0, 'Off'], [1, 'On']], easyOn ? 1 : 0, 'easySet')}</div>
+    ${modeHTML(c, host, L.length)}
     ${settingsHTML(c, host, host ? customList.length : c.customCount || 0)}
     ${host ? `<div class="row"><button class="btn go" data-a="startOnline" ${L.length >= 2 ? '' : 'disabled'}>▶️ Start!</button></div>${L.length < 2 ? '<p class="soft">⏳ Waiting for someone to join…</p>' : ''}` : '<p class="soft">⏳ Waiting for the host to start…</p>'}
     <div class="row"><button class="btn gray small" data-a="askLeave">🚪 Leave</button></div>`;
@@ -944,6 +1076,12 @@ function helpHTML() {
   <p>If the host turns it on, you get a point for every word that starts with the letter: <b>Big Brown Bear</b> = 3 points!</p>
   <h3>👶 Easy mode</h3>
   <p>Tap <b>👶 Easy</b> to see some answers you can tap instead of typing. Careful: some are tricks!</p>
+  <h3>👯 Match mode</h3>
+  <p>The host can pick <b>👯 Match</b> instead of <b>🦄 Regular</b>. Now you want the <b>same</b> answers as everyone else! Match 1 person and you each get 1 point. Match 2 people and you each get 2 points. No match = 0.</p>
+  <p>With <b>2 players</b> the game picks 👯 Match for you: you’re a <b>🤝 team</b> with one score, trying to beat your best. With 3 or more it picks 🦄 Regular. The host can still change it.</p>
+  <div class="ex">Letter <b>B</b>, 🐾 Animals:<br>You, Mom and Dad: <b>Bear</b> → 2 points each 👯<br>Grandpa: <b>Baboon</b> → 0 (nobody matched)</div>
+  <h3>🔍 Checking</h3>
+  <p>When time’s up, everyone checks the answers. Tap any answer to vote 👍 or 👎 on it, or to say it’s the <b>same</b> as someone else’s (like <b>Bears</b> and <b>Big Bear</b>). The game adds up the points. Tap <b>✅ Done checking</b> when you’re happy.</p>
   <h3>🏁 The end</h3>
   <p>The host chooses: play some rounds, or the first to a score wins.</p>
   <p>✏️ Make your own categories from the menu. 🤖 Play against the computer, or 🌐 online with the family.</p>
@@ -972,6 +1110,10 @@ async function act(a, v) {
     case 'vote': { const [p, c, y] = v.split('|').map(Number); const cur = (S.votes[`${p}.${c}`] || {})[mySeat()]; send({ t: 'vote', p, c, v: cur === y ? null : y }); return; }
     case 'flip': { const [p, c] = v.split('|').map(Number); send({ t: 'flip', p, c }); return; }
     case 'endVotes': send({ t: 'endVotes' }); return;
+    case 'checked': send({ t: 'checked', on: !!n }); return;
+    case 'ans': { const [p, c] = v.split('|').map(Number); sheet = { p, c, key: roundKey() }; renderSheet(); return; }
+    case 'sheetClose': sheet = null; renderSheet(); return;
+    case 'same': { const [p, c, q, on] = v.split('|').map(Number); send({ t: 'same', p, c, q, on: !!on }); return; }
     case 'next': send({ t: 'next' }); return;
     case 'resume': if (isLocal()) { ui = null; resumeClock(); } else { resumeLocal(); } return;
     case 'help': uiBack = ui; ui = 'help'; render(); return;
@@ -993,8 +1135,8 @@ async function act(a, v) {
     case 'delCat': removeCustom(v); return;
     case 'setup':
       if (isLocal() && S.phase !== 'over' || savedLocal()) { ui = 'confirmNew'; render(); return; }
-      rememberName(); ui = 'setup'; render(); return;
-    case 'newGame': endLocal(); rememberName(); ui = 'setup'; render(); return;
+      rememberName(); modePicked = false; ui = 'setup'; render(); return;
+    case 'newGame': endLocal(); rememberName(); modePicked = false; ui = 'setup'; render(); return;
     case 'askEnd': ui = 'confirmEnd'; render(); return;
     case 'endLocal': endLocal(); return;
     case 'startLocal': rememberName(); startLocal(); return;
@@ -1019,10 +1161,11 @@ async function act(a, v) {
       return;
     }
     // settings (the computer setup screen, or the host in the lobby)
-    case 'cfgCount': case 'cfgTime': case 'cfgLetters': case 'cfgCancel': case 'cfgBonus': case 'cfgEnd': case 'cfgValue': case 'cfgPack': {
+    case 'cfgMode': case 'cfgCount': case 'cfgTime': case 'cfgLetters': case 'cfgCancel': case 'cfgBonus': case 'cfgEnd': case 'cfgValue': case 'cfgPack': {
       if (online() && !isHost()) return;
       const c = editCfg();
-      if (a === 'cfgCount') c.count = n;
+      if (a === 'cfgMode') { c.mode = v === 'match' ? 'match' : 'classic'; modePicked = true; }
+      else if (a === 'cfgCount') c.count = n;
       else if (a === 'cfgTime') c.time = n;
       else if (a === 'cfgLetters') c.allLetters = !!n;
       else if (a === 'cfgCancel') c.cancel = !!n;
@@ -1084,6 +1227,7 @@ document.addEventListener('keydown', (e) => {
   if (f === 'code') act('join');
   else if (f === 'newCat') act('addCat');
 });
+$('sheet').addEventListener('click', (e) => { if (e.target.id === 'sheet') { sheet = null; renderSheet(); } });
 $('helpBtn').onclick = () => { if (isLocal()) pauseLocal(); act('help'); };
 $('micBtn').onclick = () => act('mic');
 $('camBtn').onclick = () => act('cam');
