@@ -99,6 +99,8 @@ body.is-host .client-only { display: none !important; }
 .avatar video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .avatar video.mirror { transform: scaleX(-1); }
 .avatar .initials { position: relative; z-index: 0; }
+.avatar .initials:has(.jg-av) { position: absolute; inset: 0; }
+.avbtn { width: 56px; height: 56px; padding: 0; border: 3px solid rgba(255,255,255,.7); border-radius: 50%; background: rgba(255,255,255,.15); font-size: 28px; cursor: pointer; overflow: hidden; vertical-align: middle; flex: none; }
 .plate.team0 .avatar { border-color: var(--t0); } .plate.team1 .avatar { border-color: var(--t1); }
 .plate.turn .avatar { box-shadow: 0 0 0 4px var(--gold), 0 0 22px var(--gold); }
 .pinfo { background: rgba(0,0,0,.45); border-radius: 10px; padding: 4px 8px; font-size: .8em; text-align: center; min-width: 92px; }

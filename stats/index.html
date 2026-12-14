@@ -7,7 +7,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#1b2a4a">
 <title>Family Stats · James Games</title>
-<meta name="claude:search" content="Family Stats is the James Games scoreboard across all the card and board games (Yaniv, Clabyosh Pinochle and Tile Tycoon). It combines each game's lifetime stats for signed-in family accounts: trophy cards for the most games played, most wins, best win rate and each game's champion, fun records (most Yanivs called, most Assafs, best Pinochle bid made, Pinochle money won, richest Tile Tycoon finish, most mergers), and a leaderboard that can be filtered by game and sorted by wins, games played or win percentage. Only games played while signed in count; computer players are not listed.">
+<meta name="claude:search" content="Family Stats is the James Games scoreboard across all the card and board games (Yaniv, Clabyosh Pinochle and Tile Tycoon). It combines each game's lifetime stats for signed-in family accounts: trophy cards for the most games played, most wins, best win rate and each game's champion, fun records (most Yanivs called, most Assafs, best Pinochle bid made, Pinochle money won, richest Tile Tycoon finish, most mergers), and a leaderboard that can be filtered by game and sorted by wins, games played or win percentage. Only games played while signed in count; computer players are not listed. Signed-in players see their cartoon avatar and can change it from the 🎨 button at the top; every player's avatar shows next to their name.">
 <link rel="icon" href="../icon-512.png">
 <link rel="apple-touch-icon" href="../icon-512.png">
 <style>
@@ -25,6 +25,8 @@ header h1{flex:1;margin:0;text-align:center;font-size:clamp(32px,6vw,56px);font-
   background:rgba(255,255,255,.16);color:#fff;font:inherit;font-size:20px;font-weight:800;text-decoration:none;cursor:pointer}
 .btn:active{transform:scale(.95)}
 .btn .big{font-size:30px}
+.btn.avme{width:64px;padding:0;border-radius:50%;overflow:hidden;font-size:30px;border:3px solid rgba(255,255,255,.7)}
+.btn[hidden]{display:none}
 .note{text-align:center;opacity:.8;margin:-6px 0 20px;font-size:16px}
 h2{margin:26px 0 12px;font-size:clamp(24px,4vw,34px)}
 .awards{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:16px}
@@ -69,6 +71,7 @@ footer{text-align:center;opacity:.6;font-size:14px;margin-top:30px}
   <header>
     <a class="btn" href="../" aria-label="Home"><span class="big">🏠</span></a>
     <h1>🏆 Family Stats</h1>
+    <button class="btn avme" id="myAv" aria-label="My avatar" title="Change my avatar" hidden></button>
     <button class="btn" id="refresh" aria-label="Refresh"><span class="big">🔄</span></button>
   </header>
   <p class="note">Card &amp; board games played while signed in. Computer players don't count.</p>
@@ -78,7 +81,8 @@ footer{text-align:center;opacity:.6;font-size:14px;margin-top:30px}
 
 <script src="../pinochle/vendor/supabase.js"></script>
 <script type="module">
-import { SUPABASE_URL, SUPABASE_KEY } from '../pinochle/js/config.js';
+import { account, supabaseClient as sb, verify } from '../pinochle/js/account.js';
+import { avatarHTML, wantAvatars, onAvatars, openAvatarBuilder } from '../pinochle/js/avatar.js';
 
 // Each card/board game with stats. `fn` is the game's public leaderboard function (see <folder>/supabase/*.sql).
 // To add a game: give it a <name>_leaderboard() that returns [{ id, name, games, wins, winPct, ... }] and list it here.
@@ -94,12 +98,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const num = (v) => Number(v) || 0;
 const cents = (m) => `${m < 0 ? '−' : ''}$${Math.abs(m).toFixed(2)}`;
 const dollars = (m) => '$' + Math.round(m).toLocaleString();
-let me = null;
-try { me = JSON.parse(localStorage.getItem('pinochle.account') || 'null')?.id || null; } catch { /* */ }
-
-const sb = window.supabase && !/PASTE_/.test(SUPABASE_URL + SUPABASE_KEY)
-  ? window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: false, autoRefreshToken: false } })
-  : null;
+let me = account.user?.id || null;
 
 const view = { game: 'all', sort: 'wins' };
 let players = [];   // [{ id, name, all: {games, wins}, yaniv: {...summary}, pinochle: {...}, tiletycoon: {...} }]
@@ -132,6 +131,7 @@ async function load() {
     return;
   }
   players = [...byId.values()].filter((p) => p.all.games > 0);
+  wantAvatars(players.map((p) => p.id));
   render();
 }
 
@@ -167,7 +167,7 @@ function awards() {
     const mine = a.t.who.some((p) => p.id === me);
     return `<div class="award${mine ? ' me' : ''}" style="--c:${a.c}"><div class="ico">${a.ico}</div><div>
       <div class="what">${a.what}</div>
-      <div class="who">${a.t.who.map((p) => esc(p.name)).join(' &amp; ')}</div>
+      <div class="who">${a.t.who.map((p) => `${avatarHTML(p.id, '', '1.4em')} ${esc(p.name)}`).join(' &amp; ')}</div>
       <div class="num">${a.fmt(a.t.best)}</div></div></div>`;
   }).join('');
 }
@@ -189,7 +189,7 @@ function board() {
       : '';
     return `<div class="row${r.p.id === me ? ' me' : ''}">
       <div class="rank">${medal[i] || i + 1}</div>
-      <div class="name">${esc(r.p.name)}${r.p.id === me ? ' ⭐' : ''}${detail ? `<small>${detail}</small>` : ''}</div>
+      <div class="name">${avatarHTML(r.p.id, '', '1.6em')} ${esc(r.p.name)}${r.p.id === me ? ' ⭐' : ''}${detail ? `<small>${detail}</small>` : ''}</div>
       <div class="n">${r.wins}</div>
       <div class="n">${r.games}</div>
       <div class="wp"><div class="pct">${Math.round(r.pct)}%</div><div class="bar"><i style="width:${r.pct.toFixed(1)}%"></i></div></div>
@@ -220,6 +220,17 @@ $('out').addEventListener('click', (e) => {
   render();
 });
 $('refresh').onclick = load;
+// signed in (in any of the games, on this device): offer the avatar maker
+function renderMe() {
+  me = account.user?.id || null;
+  const b = $('myAv');
+  b.hidden = !account.user;
+  if (account.user) b.innerHTML = avatarHTML(account.user.id, '🎨', '100%');
+}
+$('myAv').onclick = async () => { if (await openAvatarBuilder()) { renderMe(); if (players.length) render(); } };
+onAvatars(() => { renderMe(); if (players.length) render(); });
+renderMe();
+verify().then(renderMe).catch(() => {});
 load();
 </script>
 </body>

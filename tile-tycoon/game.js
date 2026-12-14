@@ -5,6 +5,7 @@
 import { NetHost, NetClient, createPeer, randomCode, hostPeerId } from './net.js';
 import { Media } from './media.js';
 import { account, signIn, signOut, verify, supabaseClient as sb } from '../pinochle/js/account.js';
+import { avatarHTML, wantAvatars, onAvatars, openAvatarBuilder } from '../pinochle/js/avatar.js';
 
 const KEY = 'tileTycoon.v1', ONLINE_KEY = 'tileTycoon.online.v1', SETUP_KEY = 'tileTycoon.solo';
 const DONE_KEY = 'tileTycoon.reported', PENDING_KEY = 'tileTycoon.pendingReports';
@@ -50,6 +51,8 @@ const tierTxt = (c) => ['$', '$$', '$$$'][CHAINS[c].tier];
 // Who plays which seat?
 const computerPlays = (k) => !!(S.players[k].ai || S.players[k].away);
 const pIcon = (p) => (p.ai ? '🤖' : p.away ? '💤' : '🙂');
+// The player's avatar from their family account, or the emoji above.
+const pAvatar = (p) => (p.ai || p.away ? pIcon(p) : avatarHTML(p.userId, pIcon(p)));
 // The seat this device plays (offline: the one person; online: our seat; board screen: none).
 function mySeat() {
   if (!S) return null;
@@ -257,7 +260,7 @@ function viewFor(seat) {
   v.players.forEach((p, k) => { if (k !== seat) p.tiles = []; delete p.token; });
   return v;
 }
-function lobbyView() { return NET.lobby.map(({ name, ai, host, mic, screen, peerId }) => ({ name, ai, host, mic, screen, peerId })); }
+function lobbyView() { return NET.lobby.map(({ name, ai, host, mic, screen, peerId, userId }) => ({ name, ai, host, mic, screen, peerId, userId })); }
 function screensCount() { return NET.watchers.length + (NET.mode === 'host' && NET.seat >= WATCH ? 1 : 0); }
 function broadcast() {
   if (NET.mode !== 'host' || !NET.net) return;
@@ -590,9 +593,10 @@ function render() {
   $('turnBox').textContent = S.phase === 'over' ? '🏁 Game over!' : `${S.cur === me ? '⭐ Your' : pIcon(cp) + ' ' + cp.name + "'s"} turn · 🧱 ${S.pool.length} tiles left`;
 
   // players
+  wantAvatars(S.players.map((p) => p.userId));
   $('players').innerHTML = S.players.map((p, k) => {
     const tags = (online() && k === me ? ' <span class="you">you</span>' : '') + (p.mic && !p.away ? ' 🎤' : '') + (p.screen && !p.away ? ' 🖥️' : '') + (p.away ? ' <span class="away">away</span>' : '');
-    return `<div class="pl ${k === S.cur && S.phase !== 'over' ? 'cur' : ''}"><div class="pic">${pIcon(p)}</div>
+    return `<div class="pl ${k === S.cur && S.phase !== 'over' ? 'cur' : ''}"><div class="pic">${pAvatar(p)}</div>
       <div style="flex:1;min-width:0"><div style="display:flex;gap:6px"><span class="nm">${esc(p.name)}${tags}</span><span class="cash">${money(p.cash)}</span></div>
       <div class="sh">${sharesHTML(p, k)}</div></div></div>`;
   }).join('') + (S.opts?.show ? '' : '<div class="hint">🙈 Other players’ share counts are hidden.</div>');
@@ -691,7 +695,7 @@ function renderModal() {
 
 function bonusHTML(screen) {
   const mg = S.merge, dch = mg.defuncts[mg.k];
-  const rows = mg.bonuses.length ? mg.bonuses.map((b) => `<div class="rank"><span>${pIcon(S.players[b.k])} ${esc(S.players[b.k].name)} <small style="opacity:.7">(${b.kind})</small></span><b>+${money(b.amt)}</b></div>`).join('')
+  const rows = mg.bonuses.length ? mg.bonuses.map((b) => `<div class="rank"><span>${pAvatar(S.players[b.k])} ${esc(S.players[b.k].name)} <small style="opacity:.7">(${b.kind})</small></span><b>+${money(b.amt)}</b></div>`).join('')
     : '<p>Nobody owned any shares, so no bonus.</p>';
   const ack = bonusAcker();
   const btn = screen || ack == null ? '<p class="soft">⏳ Moving on in a moment…</p>'
@@ -741,7 +745,7 @@ function overHTML() {
     : `<div class="row"><button class="btn gray" data-a="close">👀 See board</button><button class="btn go" ${NET.mode === 'host' ? 'data-a="lobbyAgain"' : 'data-a="go" data-v="offline"'}>🔄 Play again</button>${NET.mode === 'host' ? '<button class="btn gray" data-a="askLeave">🚪 Leave</button>' : '<button class="btn gray" data-a="go" data-v="menu">☰ Menu</button>'}</div>`;
   return `<h2>🏆 ${ranked.filter((r) => r.p.cash === top).map((r) => esc(r.p.name)).join(' & ')} win${ranked[1] && ranked[1].p.cash === top ? '' : 's'}!</h2>
     <p class="soft">${esc(S.final.why)} Final bonuses were paid and all shares were sold.</p>
-    ${ranked.map((r, i) => `<div class="rank ${r.p.cash === top ? 'win' : ''}"><span>${['🥇', '🥈', '🥉'][i] || '🎖️'} ${pIcon(r.p)} ${esc(r.p.name)}</span><b>${money(r.p.cash)}</b></div>`).join('')}
+    ${ranked.map((r, i) => `<div class="rank ${r.p.cash === top ? 'win' : ''}"><span>${['🥇', '🥈', '🥉'][i] || '🎖️'} ${pAvatar(r.p)} ${esc(r.p.name)}</span><b>${money(r.p.cash)}</b></div>`).join('')}
     ${bon ? `<p style="font-size:14px" class="soft">Final bonuses:<br>${bon}</p>` : ''}${reportNote()}${again}`;
 }
 
@@ -786,7 +790,7 @@ function onlineHTML() {
 }
 function accountHTML() {
   if (!account.enabled) return '';
-  if (account.user) return `<div class="acct">🙂 Signed in as <b>${esc(account.user.name)}</b> <button class="btn gray small" data-a="signOut">Sign out</button></div>`;
+  if (account.user) return `<div class="acct"><button class="avbtn" data-a="avatar" aria-label="Change my avatar">${avatarHTML(account.user.id, '🎨', '100%')}</button> Signed in as <b>${esc(account.user.name)}</b> <button class="btn gray small" data-a="avatar">🎨 Avatar</button> <button class="btn gray small" data-a="signOut">Sign out</button></div>`;
   if (!form.showSignIn) return `<div class="acct"><button class="btn small" data-a="showSignIn">🔑 Sign in to keep your stats</button><div class="soft" style="font-size:14px;margin-top:4px">Same name and PIN as Pinochle.</div></div>`;
   return `<div class="acct"><p style="margin:0 0 6px">🔑 Sign in with your family games account (the same one as Pinochle)</p>
     <div class="prow"><input data-f="signName" value="${esc(form.signName)}" maxlength="20" placeholder="Name"><input data-f="pin" type="password" inputmode="numeric" value="${esc(form.pin)}" placeholder="PIN"></div>
@@ -795,7 +799,8 @@ function accountHTML() {
 }
 function lobbyHTML() {
   const L = NET.lobby, host = NET.mode === 'host', hostPlays = L.some((x) => x.host);
-  const rows = L.map((x, i) => `<div class="prow lob"><span style="font-size:26px">${x.ai ? '🤖' : '🙂'}</span><span class="nm2">${esc(x.name)}${x.host ? ' <span class="you">host</span>' : ''}${i === NET.seat ? ' <span class="you">you</span>' : ''}${x.mic ? ' 🎤' : ''}${x.screen ? ' 🖥️' : ''}</span>
+  wantAvatars(L.map((x) => x.userId));
+  const rows = L.map((x, i) => `<div class="prow lob"><span style="font-size:26px">${x.ai ? '🤖' : avatarHTML(x.userId, '🙂')}</span><span class="nm2">${esc(x.name)}${x.host ? ' <span class="you">host</span>' : ''}${i === NET.seat ? ' <span class="you">you</span>' : ''}${x.mic ? ' 🎤' : ''}${x.screen ? ' 🖥️' : ''}</span>
     ${host && x.ai ? `<button class="x" data-a="lobbyRm" data-v="${i}" aria-label="Remove">✖</button>` : ''}</div>`).join('');
   const screens = NET.screens ? `<div class="prow lob"><span style="font-size:26px">📺</span><span class="nm2">${NET.screens} board screen${NET.screens > 1 ? 's' : ''}${isScreen() ? ' <span class="you">this device</span>' : ''}</span></div>` : '';
   const media = isScreen() ? '' : `<button class="btn ${NET.media?.mic ? 'go' : 'gray'} small" data-a="mic">${NET.media?.mic ? '🎤 Mic is on' : '🔇 Turn on mic'}</button>`
@@ -855,6 +860,7 @@ async function act(a, v) {
     }
     case 'dspDone': { const x = disp; disp = null; doAction({ t: 'dispose', sell: x.sell, trade: x.trade }); return; }
     case 'help': uiBack = ui; ui = 'help'; render(); return;
+    case 'avatar': if (await openAvatarBuilder()) render(); return;
     case 'close': ui = ui === 'help' && ['menu', 'offline', 'online'].includes(uiBack) ? uiBack : (!S && !NET.lobby ? 'menu' : null); render(); return;
     case 'go': if (v !== 'menu' && online()) { ui = 'confirmLeave'; render(); return; } ui = v; NET.msg = ''; render(); return;
     case 'continue': ui = null; render(); return;
@@ -932,6 +938,7 @@ function sizeBoard() {
   document.documentElement.style.setProperty('--cell', cell + 'px');
 }
 addEventListener('resize', render);
+onAvatars(() => render());
 // Closing or leaving the page: hang up straight away so the others notice quickly.
 addEventListener('pagehide', () => { try { NET.net?.close(); } catch (e) { /* */ } });
 

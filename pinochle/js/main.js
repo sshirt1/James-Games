@@ -7,6 +7,7 @@ import { NetHost, NetClient, createPeer, randomCode, hostPeerId } from './net.js
 import { Media } from './media.js';
 import { coach, mulberry32, TUTORIAL_SEED, TUTORIAL_DEALER } from './tutorial.js';
 import { account, signIn, signOut, verify, reportGame, renderStats } from './account.js';
+import { avatarHTML, wantAvatars, onAvatars, openAvatarBuilder } from './avatar.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -478,7 +479,8 @@ function renderLobby(v) {
       body += '</div>';
     } else {
       const r = app.roster?.[seat];
-      body += `<div class="avatar">${esc(x.name.slice(0, 2).toUpperCase())}</div><div class="who">${esc(x.name)}${seat === app.seat ? ' (you)' : ''}</div>${x.userId ? '<div class="acctbadge">✓ stats tracked</div>' : ''}<div class="muted">${seat === 0 && app.mode !== 'solo' ? 'Host' : 'Player'} ${r?.cam ? '📷' : ''}${r?.mic ? '🎤' : ''}</div>`;
+      wantAvatars([x.userId]);
+      body += `<div class="avatar"><span class="initials">${avatarHTML(x.userId, esc(x.name.slice(0, 2).toUpperCase()), '100%')}</span></div><div class="who">${esc(x.name)}${seat === app.seat ? ' (you)' : ''}</div>${x.userId ? '<div class="acctbadge">✓ stats tracked</div>' : ''}<div class="muted">${seat === 0 && app.mode !== 'solo' ? 'Host' : 'Player'} ${r?.cam ? '📷' : ''}${r?.mic ? '🎤' : ''}</div>`;
     }
     el.innerHTML = body;
   });
@@ -514,6 +516,7 @@ function lastBidOf(v, seat) {
 }
 
 function renderPlates(v) {
+  wantAvatars(v.seats.map((x) => x.userId));
   for (let seat = 0; seat < 4; seat++) {
     const rel = (seat - pov() + 4) % 4;
     const el = $(`.plate[data-rel="${rel}"]`);
@@ -524,7 +527,8 @@ function renderPlates(v) {
     const x = v.seats[seat];
     el.className = `plate team${teamOf(seat)}${v.turn === seat && ['bidding', 'trump', 'play'].includes(v.phase) ? ' turn' : ''}`;
     el.dataset.seat = seat;
-    $('.initials', el).textContent = (x.name || SEAT_DIRS[seat]).replace(/[^\p{L}\p{N} ]/gu, '').split(' ').filter(Boolean).map((w) => w[0]).join('').slice(0, 2).toUpperCase() || '?';
+    const ini = (x.name || SEAT_DIRS[seat]).replace(/[^\p{L}\p{N} ]/gu, '').split(' ').filter(Boolean).map((w) => w[0]).join('').slice(0, 2).toUpperCase() || '?';
+    $('.initials', el).innerHTML = avatarHTML(x.userId, esc(ini), '100%');
     let nm = esc(x.name || SEAT_DIRS[seat]);
     if (seat === app.seat) nm += ' (you)';
     if (seat === v.dealer) nm += ' <span class="chip" title="Dealer">D</span>';
@@ -1033,7 +1037,8 @@ function renderAccount() {
   const box = $('#acctBox');
   if (!account.enabled) { box.classList.add('hidden'); return; }
   if (account.user) {
-    box.innerHTML = `Signed in as <b>${esc(account.user.name)}</b> <button class="btn small" id="myStats">My stats</button> <button class="btn small" id="signOutBtn">Sign out</button>`;
+    box.innerHTML = `<button class="avbtn" id="avBtn" aria-label="Change my avatar" title="Change my avatar">${avatarHTML(account.user.id, '🎨', '100%')}</button> Signed in as <b>${esc(account.user.name)}</b> <button class="btn small" id="avBtn2">🎨 Avatar</button> <button class="btn small" id="myStats">My stats</button> <button class="btn small" id="signOutBtn">Sign out</button>`;
+    $('#avBtn').onclick = $('#avBtn2').onclick = async () => { if (await openAvatarBuilder()) { renderAccount(); if (app.view) render(); } };
     $('#myStats').onclick = openStats;
     $('#signOutBtn').onclick = async () => { await signOut(); renderAccount(); };
     if (!$('#nameInput').value) $('#nameInput').value = account.user.name.slice(0, 16);
@@ -1068,6 +1073,7 @@ function initAccount() {
   $('#statsBtnMenu').classList.toggle('hidden', !account.enabled);
   renderAccount();
   verify().then(renderAccount);
+  onAvatars(() => { renderAccount(); if (app.view) render(); });
 }
 
 // expose for debugging / automated tests
