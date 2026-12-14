@@ -7,7 +7,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#1b2a4a">
 <title>Family Stats · James Games</title>
-<meta name="claude:search" content="Family Stats is the James Games scoreboard across all the card and board games (Chinese Patience, Casino, Yaniv, Clabyosh Pinochle and Tile Tycoon). It combines each game's lifetime stats for signed-in family accounts: trophy cards for the most games played, most wins, best win rate and each game's champion, fun records (most Yanivs called, most Assafs, best Pinochle bid made, Pinochle money won, richest Tile Tycoon finish, most mergers, most Casino spades and builds, most Chinese Patience cards loaded onto others), and a leaderboard that can be filtered by game and sorted by wins, games played or win percentage. Only games played while signed in count; computer players are not listed. Signed-in players see their cartoon avatar and can change it from the 🎨 button at the top; every player's avatar shows next to their name.">
+<meta name="claude:search" content="Family Stats is the James Games scoreboard across all the card and board games (Chinese Patience, Casino, Yaniv, Clabyosh Pinochle, Tile Tycoon, Mind Match, Capture the Flag and Letter Lists). It combines each game's lifetime stats for signed-in family accounts: trophy cards for the most games played, most wins, best win rate and each game's champion, fun records (most Yanivs called, most Assafs, best Pinochle bid made, Pinochle money won, richest Tile Tycoon finish, most mergers, most Casino spades and builds, most Chinese Patience cards loaded onto others, most flags captured and knock-outs in Capture the Flag, most good Letter Lists answers), and a leaderboard that can be filtered by game and sorted by wins, games played or win percentage. Only games played while signed in count; computer players are not listed. Signed-in players see their cartoon avatar and can change it from the 🎨 button at the top; every player's avatar shows next to their name.">
 <link rel="icon" href="../icon-512.png">
 <link rel="apple-touch-icon" href="../icon-512.png">
 <style>
@@ -94,6 +94,7 @@ const GAMES = [
   { key: 'tiletycoon', fn: 'tiletycoon_leaderboard', name: 'Tile Tycoon', emoji: '🏢', color: '#4c6ef5' },
   { key: 'mindmatch',  fn: 'mind_match_leaderboard',  name: 'Mind Match',  emoji: '🧠', color: '#7048e8' },
   { key: 'ctf',        fn: 'capture_the_flag_leaderboard', name: 'Capture the Flag', emoji: '🚩', color: '#2f9e44' },
+  { key: 'letterlists', fn: 'letter_lists_leaderboard', name: 'Letter Lists', emoji: '📝', color: '#1098ad' },
 ];
 const MIN_FOR_PCT = 5; // games needed before a win % can earn the "best win rate" trophy
 
@@ -170,6 +171,7 @@ function awards() {
     { ico: '📦', what: 'Most cards loaded on others (Chinese Patience)', c: '#c92a2a', t: top((p) => num(p.chinesepatience?.loaded)), fmt: (v) => `${v} cards` },
     { ico: '🚩', what: 'Most flags captured (Capture the Flag)', c: '#2f9e44', t: top((p) => num(p.ctf?.flags)), fmt: (v) => `${v} flags` },
     { ico: '⚔️', what: 'Most knock-outs (Capture the Flag)', c: '#2f9e44', t: top((p) => num(p.ctf?.knockouts)), fmt: (v) => `${v} pieces` },
+    { ico: '📝', what: 'Most good answers (Letter Lists)', c: '#1098ad', t: top((p) => num(p.letterlists?.answers)), fmt: (v) => `${v} answers` },
     { ico: '🧱', what: 'Most Casino builds', c: '#14774a', t: top((p) => num(p.casino?.builds)), fmt: (v) => `${v} builds` },
   ];
   return list.filter((a) => a.t).map((a) => {

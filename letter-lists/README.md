@@ -1,0 +1,40 @@
+# 📝 Letter Lists
+
+A fast category word game for 2–8 players. Play against the computer on one device, or online with the family, each person on their own device.
+
+- **A round:** a letter rolls (Q, U, V, X, Y and Z are left out unless the host allows all letters) and 6, 9 or 12 categories appear. Before the timer runs out (1, 2 or 3 minutes), everyone writes one answer per category that starts with the letter. Tap **✅ Done** to finish early; when everyone is done, time's up.
+- **Checking:** the game knows lots of answers for every built-in category (`words.js`) and accepts them by itself, close misspellings too (elefant → ✨ Elephant). Answers with the wrong first letter don't count. Everyone votes 👍/👎 on answers the game doesn't know (you can't vote on your own; a tie counts). Against computers, you decide on your own unknown answers. The host can tap ✅ or ❌ on any answer to change it.
+- **Scoring:** 1 point for each good answer. Host choices: **👯 same answers cancel** (nobody scores them; on by default) and **⭐ bonus words** (a point for each word that starts with the letter: "Big Brown Bear" = 3).
+- **The end** (host's choice): after 3, 5, 8 or 10 rounds, or the first to 10, 20, 30 or 50 points. Ties share the win.
+- **Categories:** about 55 built in, in packs the host turns on or off: 🧒 Easy (Animals, Foods, Toys, Things in a kitchen…), 🧠 Harder (Countries, Cities, Action words, Famous people…) and 🕎 Holidays (Jewish foods, Bible people and stories, Hanukkah, Passover, Shabbat and synagogue, Costumes, Parties…). **✏️ Our categories** lets the family add their own; they're saved with the signed-in account (or on the device when not signed in) and mixed in when the host turns on ✏️ Ours. Everyone votes on answers to those, since the game doesn't know them.
+- **👶 Easy mode** (each player's own switch, kept on their device): every category shows a few answers to tap instead of typing. Some are right, some are tricks (the wrong letter, or the wrong category).
+- **Computers:** 1–7, each Easy, Medium or Hard. Easy ones leave more blanks and pick short, common words; Hard ones fill almost everything, pick longer words and go for bonus words when bonus is on. They only write answers the game knows.
+- **Against computers** the game is saved as you go. ☰ or leaving the page pauses the clock; ▶️ Keep playing picks it up again.
+
+## Files
+
+| File | What it does |
+|---|---|
+| `words.js` | The categories and the answers the game knows for each one |
+| `engine.js` | The rules: letters, categories, checking, voting, scoring, computer players and Easy-mode choices (no screen code; also runs in Node) |
+| `game.js` | Screens, controls, online play and stats |
+| `net.js` | PeerJS host and client (a copy of Mind Match's, with its own room prefix) |
+| `supabase/letter_lists.sql` | Stats tables, the family's own categories, security rules and functions |
+| `test/engine.test.js` | Rules checks: `node letter-lists/test/engine.test.js` |
+
+It also loads `../pinochle/vendor/peerjs.min.js`, `../pinochle/vendor/supabase.js`, `../pinochle/js/account.js`, `../pinochle/js/avatar.js` and `../pinochle/js/media.js`, so one sign-in works across the games.
+
+To test online play without the public PeerJS server, run a local one and add `?peerHost=127.0.0.1&peerPort=9000&peerPath=/` to the page address.
+
+**Adding a category:** add a line to `words.js` with an id, a pack, an emoji, a name and the answers. More answers means fewer votes and better computer players. Run the test afterwards; it checks every answer starts with a letter.
+
+## Stats setup (one time)
+
+Stats and saved categories live in the same Supabase project as Pinochle's accounts. All tables and functions are prefixed `letter_lists_`, and they use the existing `pinochle_players` table for names.
+
+1. In Supabase, open **SQL Editor → New query**.
+2. Paste all of [`supabase/letter_lists.sql`](supabase/letter_lists.sql) and click **Run**. It's safe to run again.
+
+Until then the game works normally. The Stats screen says stats aren't switched on yet, finished games are kept on the device and sent once stats are set up, and custom categories stay on the device. The Family Stats page (`stats/`) picks up `letter_lists_leaderboard()` automatically.
+
+**Security:** anyone can read stats. Games can only be added through `letter_lists_report_game`, only by a signed-in player who was in that game, and each game is recorded once. Places are worked out on the server from the final scores. Games against computers count too (the computers are saved without an account). Each account can only see and change its own categories.
