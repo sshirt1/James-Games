@@ -11,6 +11,7 @@ const E = window.MindMatchEngine;
 const CARDS = window.MM_CARDS;
 const CARD = new Map(CARDS.map((c) => [c.id, c]));
 const ONLINE_KEY = 'mindMatch.online.v1', CFG_KEY = 'mindMatch.setup';
+const BEST_KEY = 'mindMatch.duoBest.v1';
 const DONE_KEY = 'mindMatch.reported', PENDING_KEY = 'mindMatch.pendingReports', NAME_KEY = 'mindMatch.name', TOKEN_KEY = 'mindMatch.token';
 const $ = (id) => document.getElementById(id);
 const MAX_PLAYERS = 8;
@@ -49,11 +50,43 @@ const awaySeats = () => (S ? S.players.map((p, k) => (p.away ? k : -1)).filter((
 const sideColor = (i) => (S.mode === 'teams' ? TEAM_COLORS[i % 4] : PLAYER_COLORS[i % 8]);
 const nameOf = (k) => (k === mySeat() ? 'You' : S.players[k].name);
 function sideName(i) {
+  if (S.mode === 'duo') return sideMembers(i);
   if (S.mode !== 'teams') return nameOf(S.sides[i][0]);
   return `${TEAM_NAMES[i]} team`;
 }
 const sideMembers = (i) => S.sides[i].map(nameOf).join(' & ');
 const pAvatar = (p) => (p.away ? '💤' : avatarHTML(p.userId, '🙂'));
+
+/* ───────── Duo: your best score as a pair ───────── */
+// Kept on each device, for each pair of players and each set of rules (picks, bonus, rounds),
+// so scores are only compared with games played the same way.
+function duoKey(people, c) {
+  const who = people.map((p) => (p.userId ? 'u:' + p.userId : 'n:' + String(p.name).trim().toLowerCase())).sort().join('+');
+  return `${who}|${c.picks}${c.orderBonus ? 'b' : ''}|${c.rounds}`;
+}
+const gameDuoKey = () => duoKey(S.players, { picks: S.pickCount, orderBonus: S.orderBonus, rounds: S.end.value });
+const duoBest = (key) => (loadJSON(BEST_KEY) || {})[key] || null;
+// When a Duo game ends, remember it if it beat the pair's best. Each game counts once.
+function recordDuo() {
+  if (!S || S.mode !== 'duo' || S.phase !== 'over') return false;
+  const all = loadJSON(BEST_KEY) || {}, key = gameDuoKey(), rec = all[key];
+  if (rec && (rec.id === S.id || (rec.seen || []).includes(S.id))) return false;
+  const seen = [...(rec?.seen || []), S.id].slice(-30);
+  if (!rec || S.scores[0] > rec.score) all[key] = { score: S.scores[0], id: S.id, prev: rec ? rec.score : null, at: Date.now(), seen };
+  else all[key] = { ...rec, seen };
+  try { localStorage.setItem(BEST_KEY, JSON.stringify(all)); } catch (e) { /* */ }
+  return true;
+}
+// The score so far, out of the most you could have got.
+function duoSummaryHTML(final) {
+  const most = E.maxRound(S) * S.round, sc = S.scores[0], pctOf = most ? Math.round((100 * sc) / most) : 0;
+  const rec = duoBest(gameDuoKey());
+  let h = `<div class="rank ${final ? 'win' : ''}"><span>🤝 ${final ? 'Your score' : 'Score so far'} <small>(${sc} of ${most} possible · ${pctOf}%)</small></span><b>${sc}</b></div>`;
+  if (!final) return h + (rec ? `<div class="rank"><span>🏆 Your best</span><b>${rec.score}</b></div>` : '');
+  if (rec && rec.id === S.id) h += rec.prev == null ? `<h3>🏆 Your first record: ${sc} points! Can you beat it next time?</h3>` : `<h3>🎉 NEW BEST! You beat ${rec.prev} by ${sc - rec.prev}!</h3>`;
+  else if (rec) h += sc === rec.score ? `<h3>🤝 You tied your best: ${rec.score}!</h3>` : `<h3>🏆 Your best is ${rec.score}. Only ${rec.score - sc} more to beat it!</h3>`;
+  return h;
+}
 
 /* ───────── the game loop on the host ───────── */
 let revealTimer = 0;
@@ -420,6 +453,7 @@ function ding() {
 /* ───────── stats (family accounts in Supabase) ───────── */
 let lastReport = '';
 function maybeReport() {
+  if (S?.mode === 'duo') { if (recordDuo()) render(); return; } // practice as a pair: not a win or a loss
   if (!S || S.phase !== 'over' || !S.id || !account.user || !sb) return;
   const me = mySeat(); if (me == null || S.players[me].userId !== account.user.id) return;
   const done = loadJSON(DONE_KEY) || [];
@@ -561,6 +595,7 @@ function renderTop() {
       if (iAmLocked()) t = wait.length ? `⏳ Waiting for ${wait.map((k) => esc(S.players[k].name)).join(', ')}` : '🎉 Everyone’s in!';
       else t = `👆 Pick ${S.pickCount} pictures`;
     } else if (S.phase === 'reveal') t = `🎉 Round ${S.round} picks!`;
+    else if (S.mode === 'duo') t = `🏁 Done! ${S.scores[0]} points`;
     else t = `🏆 ${esc(S.winners.map(sideName).join(' & '))} win${S.winners.length === 1 && !(S.mode !== 'teams' && S.sides[S.winners[0]][0] === me) ? 's' : ''}!`;
   } else if (NET.lobby) t = `🌐 Room ${esc(NET.code)}`;
   $('turnBox').innerHTML = t;
@@ -578,14 +613,15 @@ function playersHTML() {
   return S.sides.map((members, i) => {
     const bar = goal ? `<div class="bar"><i style="width:${Math.min(100, (S.scores[i] / goal) * 100)}%"></i></div>` : '';
     const people = members.map((k) => `<div class="row1"><span class="av" data-vid="${k}">${pAvatar(S.players[k])}</span><span>${esc(nameOf(k))}${mediaTags(S.players[k])}</span><span class="st">${st(k)}</span></div>`).join('');
-    return `<div class="pl ${S.mode === 'teams' ? 'team' : ''} ${members.includes(me) ? 'me' : ''}" style="border-left:8px solid ${sideColor(i)}"><div class="who">${people}${bar}</div><span class="sc">${S.scores[i]}</span></div>`;
+    return `<div class="pl ${S.mode !== 'everyone' ? 'team' : ''} ${members.includes(me) ? 'me' : ''}" style="border-left:8px solid ${sideColor(i)}"><div class="who">${people}${bar}</div><span class="sc">${S.scores[i]}</span></div>`;
   }).join('');
 }
 
 function renderBoard() {
   if (!S) { ['topicBar', 'players', 'grid', 'tray'].forEach((id) => { $(id).innerHTML = ''; }); return; }
   wantAvatars(S.players.map((p) => p.userId));
-  const roundTxt = S.end.type === 'rounds' ? `Round ${S.round} of ${S.end.value}` : `Round ${S.round} · first to ${S.end.value}`;
+  const best = S.mode === 'duo' ? duoBest(gameDuoKey()) : null;
+  const roundTxt = (S.end.type === 'rounds' ? `Round ${S.round} of ${S.end.value}` : `Round ${S.round} · first to ${S.end.value}`) + (best ? ` · 🏆 best ${best.score}` : '');
   $('topicBar').innerHTML = `<div class="topic">${esc(S.topic)}<small>${roundTxt}</small></div>`
     + (isHost() && S.phase === 'pick' ? '<button class="btn gray small" data-a="topicEdit" aria-label="Change the word">✏️<span> Word</span></button><button class="btn gray small" data-a="topicNew" aria-label="New random word">🎲</button>' : '');
   $('players').innerHTML = playersHTML();
@@ -637,7 +673,7 @@ function revealHTML() {
   for (const i of order) {
     const members = S.sides[i];
     let body = '';
-    if (S.mode === 'teams') {
+    if (S.mode !== 'everyone') {
       const [a, b] = members;
       const pa = L.picks[a], pb = L.picks[b];
       const cls = (id, mineP, other) => (other.includes(id) ? (S.orderBonus && other.indexOf(id) === mineP.indexOf(id) ? 'same' : 'match') : '');
@@ -651,17 +687,18 @@ function revealHTML() {
         return cardHTML(id, { n: j + 1, cls: others ? (sameSpot(id, j) ? 'same' : 'match') : '', badge: others ? `+${others}` : '' });
       }).join('') : none}</div></div>`;
     }
-    const label = S.mode === 'teams' ? `${TEAM_NAMES[i]} team · ${esc(sideMembers(i))}` : `<span class="av" style="font-size:20px">${pAvatar(S.players[members[0]])}</span> ${esc(sideName(i))}`;
+    const label = S.mode === 'duo' ? `🤝 ${esc(sideMembers(i))}` : S.mode === 'teams' ? `${TEAM_NAMES[i]} team · ${esc(sideMembers(i))}` : `<span class="av" style="font-size:20px">${pAvatar(S.players[members[0]])}</span> ${esc(sideName(i))}`;
     h += `<div class="rvrow" style="border-color:${sideColor(i)}"><div class="hd">${label}<span class="pts">+${L.sidePts[i]}</span></div>${body}</div>`;
   }
   h += '</div>';
-  h += `<p class="soft" style="font-size:15px">${S.mode === 'teams' ? '⭐ Gold = you both picked it.' : '⭐ Gold = someone else picked it too (+ how many).'}${S.orderBonus ? ' 💚 Green = same spot, +1 more!' : ''}</p>`;
+  h += `<p class="soft" style="font-size:15px">${S.mode !== 'everyone' ? '⭐ Gold = you both picked it.' : '⭐ Gold = someone else picked it too (+ how many).'}${S.orderBonus ? ' 💚 Green = same spot, +1 more!' : ''}</p>`;
   // Standings
   const pl = E.places(S);
   const rank = S.sides.map((_, i) => i).sort((a, b) => S.scores[b] - S.scores[a]);
-  h += `<h3>${final ? '🏆 Final scores' : '⭐ Scores'}</h3>` + rank.map((i) => `<div class="rank ${final && pl[i] === 1 ? 'win' : ''}"><span>${placeTxt(pl[i])} ${S.mode === 'teams' ? `${TEAM_NAMES[i]} team <small>(${esc(sideMembers(i))})</small>` : esc(sideName(i))}</span><b>${S.scores[i]}</b></div>`).join('');
+  if (S.mode === 'duo') h += duoSummaryHTML(final);
+  else h += `<h3>${final ? '🏆 Final scores' : '⭐ Scores'}</h3>` + rank.map((i) => `<div class="rank ${final && pl[i] === 1 ? 'win' : ''}"><span>${placeTxt(pl[i])} ${S.mode === 'teams' ? `${TEAM_NAMES[i]} team <small>(${esc(sideMembers(i))})</small>` : esc(sideName(i))}</span><b>${S.scores[i]}</b></div>`).join('');
   if (final) {
-    h += reportNote();
+    if (S.mode !== 'duo') h += reportNote();
     h += isHost() ? '<div class="row"><button class="btn go" data-a="lobbyAgain">🔄 Play again</button><button class="btn gray" data-a="askLeave">🚪 Leave</button></div>'
       : '<p class="soft">⏳ The host can start another game.</p><div class="row"><button class="btn gray" data-a="askLeave">🚪 Leave</button></div>';
   } else {
@@ -710,24 +747,28 @@ function lobbyHTML() {
     + (c.mode === 'teams' ? (host ? `<button class="teamchip" style="background:${TEAM_COLORS[x.team % 4]}" data-a="teamOf" data-v="${i}">${TEAM_NAMES[x.team % 4]} ↻</button>` : `<span class="you" style="background:${TEAM_COLORS[x.team % 4]};color:#2b1b5a">${TEAM_NAMES[x.team % 4]}</span>`) : '')
     + '</div>';
   let people = L.map(person).join('');
-  const tp = c.mode === 'teams' ? teamProblem(L) : null;
-  const endOpts = c.endType === 'rounds' ? ROUNDS.map((v) => [v, `${v}`]) : TARGETS[c.mode].map((v) => [v, `${v}`]);
+  const tp = c.mode === 'teams' ? teamProblem(L) : c.mode === 'duo' && L.length !== 2 ? 'Duo is for exactly 2 players.' : null;
+  const duo = c.mode === 'duo';
+  const rec = duo && L.length === 2 ? duoBest(duoKey(L, { picks: c.picks, orderBonus: c.orderBonus, rounds: c.endValue })) : null;
+  const endOpts = duo || c.endType === 'rounds' ? ROUNDS.map((v) => [v, `${v}`]) : TARGETS[c.mode].map((v) => [v, `${v}`]);
   const settings = host ? `
-    <div class="step"><span>🎮 Mode</span>${seg([['teams', '👥 Teams'], ['everyone', '🙋 Everyone']], c.mode, 'cfgMode')}</div>
+    <div class="step"><span>🎮 Mode</span>${seg([['teams', '👥 Teams'], ['everyone', '🙋 Everyone'], ['duo', '🤝 Duo']], c.mode, 'cfgMode')}</div>
+    ${duo ? '<p class="soft" style="font-size:15px">🤝 Just the 2 of you on one team. Match as many as you can and beat your best score!</p>' : ''}
     <div class="step"><span>🖼️ Pick</span>${seg([[3, '3 cards'], [5, '5 cards']], c.picks, 'cfgPicks')}</div>
     <div class="step"><span>🎯 Same spot bonus</span>${seg([[0, 'Off'], [1, 'On']], c.orderBonus ? 1 : 0, 'cfgBonus')}</div>
-    <div class="step"><span>🏁 Game ends</span>${seg([['points', '⭐ At a score'], ['rounds', '🔁 After rounds']], c.endType, 'cfgEnd')}</div>
-    <div class="step"><span>${c.endType === 'rounds' ? 'Rounds' : 'Points to win'}</span>${seg(endOpts, c.endValue, 'cfgValue')}</div>`
-    : `<p class="soft">${c.mode === 'teams' ? '👥 Teams of 2' : '🙋 Everyone for themselves'} · pick ${c.picks} · ${c.orderBonus ? 'same-spot bonus on' : 'no same-spot bonus'} · ${c.endType === 'rounds' ? `${c.endValue} rounds` : `first to ${c.endValue}`}</p>`;
+    ${duo ? '' : `<div class="step"><span>🏁 Game ends</span>${seg([['points', '⭐ At a score'], ['rounds', '🔁 After rounds']], c.endType, 'cfgEnd')}</div>`}
+    <div class="step"><span>${duo || c.endType === 'rounds' ? 'Rounds' : 'Points to win'}</span>${seg(endOpts, c.endValue, 'cfgValue')}</div>`
+    : `<p class="soft">${duo ? '🤝 Duo: you two on one team' : c.mode === 'teams' ? '👥 Teams of 2' : '🙋 Everyone for themselves'} · pick ${c.picks} · ${c.orderBonus ? 'same-spot bonus on' : 'no same-spot bonus'} · ${duo || c.endType === 'rounds' ? `${c.endValue} rounds` : `first to ${c.endValue}`}</p>`;
   const can = L.length >= 2 && !tp;
   return `<h2>🌐 Room code</h2><div class="code">${esc(NET.code)}</div>
     <p>Others open <b>James Games → Mind Match</b> and type this code, or open the link.</p>
     <div class="row" style="margin-top:4px"><button class="btn gray small" data-a="share">📤 Share link</button></div>
     <div style="margin:14px 0">${people}</div>
     ${host && c.mode === 'teams' && L.length >= 4 ? '<div class="row" style="margin-top:0"><button class="btn gray small" data-a="mixTeams">🔀 Mix up teams</button></div>' : ''}
-    ${tp ? `<p class="note">${esc(tp)}${L.length % 2 || L.length < 4 ? ' Or play 🙋 Everyone mode.' : ''}</p>` : ''}
+    ${tp ? `<p class="note">${esc(tp)}${L.length === 2 ? ' Or play 🤝 Duo or 🙋 Everyone.' : L.length % 2 || L.length < 4 ? ' Or play 🙋 Everyone mode.' : ''}</p>` : ''}
     ${NET.media ? `<div class="row"><button class="btn ${NET.media.mic ? 'go' : 'gray'} small" data-a="mic">${NET.media.mic ? '🎤 Mic is on' : '🔇 Turn on mic'}</button><button class="btn ${NET.media.cam ? 'go' : 'gray'} small" data-a="cam">${NET.media.cam ? '📷 Camera is on' : '📷 Turn on camera'}</button></div>` : ''}
     ${settings}
+    ${duo && L.length === 2 ? `<p class="note">🏆 ${rec ? `Your best with these rules: ${rec.score}. Beat it!` : 'No best score yet with these rules. Set one!'}</p>` : ''}
     ${host ? `<div class="row"><button class="btn go" data-a="startOnline" ${can ? '' : 'disabled'}>▶️ Start!</button></div>${L.length < 2 ? '<p class="soft">⏳ Waiting for someone to join…</p>' : ''}` : '<p class="soft">⏳ Waiting for the host to start…</p>'}
     <div class="row"><button class="btn gray small" data-a="askLeave">🚪 Leave</button></div>`;
 }
@@ -745,6 +786,8 @@ function helpHTML() {
   <p>Play in teams of 2. Your team scores a point for each picture you and your partner both picked.</p>
   <h3>🙋 Everyone mode</h3>
   <p>No teams, so any number can play. You score a point for each picture you share with each other player. If 2 other people picked the pool too, that's 2 points!</p>
+  <h3>🤝 Duo mode</h3>
+  <p>Just 2 players on the same team, with nobody to beat. Play some rounds, match as many as you can, and try to beat your best score!</p>
   <h3>🎯 Same spot bonus</h3>
   <p>If the host turns it on, a match in the same spot (both put it 1st, say) scores 1 more point.</p>
   <h3>🏁 The end</h3>
@@ -798,7 +841,8 @@ async function act(a, v) {
     // lobby settings (host)
     case 'cfgMode':
       if (!isHost()) return;
-      NET.cfg.mode = v; NET.cfg.endValue = NET.cfg.endType === 'rounds' ? NET.cfg.endValue : (v === 'teams' ? 15 : 20);
+      if (v === 'duo') Object.assign(NET.cfg, { mode: v, endType: 'rounds', endValue: ROUNDS.includes(NET.cfg.endValue) ? NET.cfg.endValue : 8 });
+      else { NET.cfg.mode = v; NET.cfg.endValue = NET.cfg.endType === 'rounds' ? NET.cfg.endValue : (v === 'teams' ? 15 : 20); }
       if (v === 'teams') autoTeams();
       pump(); return;
     case 'cfgPicks': if (isHost()) { NET.cfg.picks = n; pump(); } return;

@@ -6,8 +6,9 @@ A think-alike picture game for 2–8 players, played online. Each person uses th
 - **A round:** a word appears (Summer, Scary, Grandma, …, about 200 built in). Everyone secretly taps the 3 or 5 pictures that fit it best, best one first, and taps ✅ **Lock in**. When everyone is in, all the picks are shown.
 - **👥 Teams mode:** teams of 2. Your team scores 1 point for each picture you and your partner both picked. Needs an even number of players (4, 6 or 8). The host taps a player's team to move them, or taps 🔀 to mix the teams up.
 - **🙋 Everyone mode:** no teams, so any number can play. You score 1 point for each picture you share with each other player.
+- **🤝 Duo mode:** exactly 2 players on one team, with no opponents. Scored like a team, over 5–12 rounds. The end screen shows your score out of the most possible and whether you beat your best. Each device keeps the best score for each pair of players and each set of rules (picks, bonus, rounds), so you only race scores from games played the same way. Duo games are practice, so they don't count as wins or losses in the stats.
 - **🎯 Same spot bonus** (host's choice): one more point for each match in the same spot.
-- **🏁 The end** (host's choice): first to a score (10–50) or the best score after 5–12 rounds. Ties share the win.
+- **🏁 The end** (host's choice): first to a score (10–50) or the best score after 5–12 rounds. Ties share the win. Duo always plays a set number of rounds.
 - **Host tools:** ✏️ type your own word or 🎲 roll a new one (everyone picks again), and ⏭️ show the picks without waiting for someone who is still picking. Players who leave are skipped until they come back.
 - **Kid help:** press and hold any picture to see it big. Picks show numbered in a tray, and tapping one takes it back.
 
