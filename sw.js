@@ -1,0 +1,19 @@
+// Network first, falling back to the saved copy, so the site opens offline
+// but always picks up new versions when there is a connection.
+// Every game on the site shares one cache storage, so only touch caches with our own prefix.
+const PREFIX = 'james-games-';
+const CACHE = PREFIX + 'v1';
+// The home page and the small games. Bigger games (like dominoes/) have their own sw.js.
+const FILES = ['./', './index.html', './manifest.json', './icon-512.png', './dominoes/thumb.jpg',
+  './charge-rush/', './charge-rush/index.html', './charge-rush/thumb.jpg'];
+self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting())); });
+self.addEventListener('activate', (e) => {
+  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith(PREFIX) && k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+});
+self.addEventListener('fetch', (e) => {
+  if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
+  e.respondWith(fetch(e.request).then((r) => {
+    if (r.ok) { const copy = r.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy)); }
+    return r;
+  }).catch(() => caches.match(e.request).then((m) => m || caches.match('./index.html'))));
+});

@@ -1,0 +1,12 @@
+{
+  "name": "James Games",
+  "short_name": "James Games",
+  "description": "A collection of fun games for kids.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "any",
+  "background_color": "#1b2a4a",
+  "theme_color": "#1b2a4a",
+  "icons": [{ "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }]
+}

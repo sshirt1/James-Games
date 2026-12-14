@@ -1,0 +1,18 @@
+# James Games: notes for Claude
+
+This repo is **James Games**, a family website of small kids' games (ages roughly 6–10, mainly played on iPad). GitHub Pages serves it from `main` (root). Every new game idea goes into this repo as its own folder.
+
+## Adding a new game
+1. **Create a folder** with a short kebab-case name, for example `space-taxi/`, and put the game's `index.html` in it. Keep it static HTML/JS/CSS with no build step. Vendor any library into the folder; don't load it from a CDN at runtime.
+2. **Use relative paths only** (`./game.js`, `../`). The site lives under a sub-path (`/<repo-name>/`), so absolute `/` paths break.
+3. **Add a 🏠 button** that goes to `../` (the home page). It's needed because Home Screen apps have no browser back button. See `charge-rush/` (header link) and `dominoes/` (menu button).
+4. **Add `thumb.jpg`**: a 16:10 screenshot of the game in action, about 960×600, JPEG quality around 80. Hide the UI if that looks cleaner.
+5. **Register the game** by adding an entry at the **top** of the `GAMES` list in the root `index.html`: `folder`, `name`, `emoji` (or `icon`), `color` and a one-line `blurb` a kid can understand.
+6. **Update the docs:** add the game to the table in `README.md`, and add a `<meta name="claude:search">` description to the game's `index.html`.
+7. **Offline support (optional):** a big game can ship its own `sw.js` scoped to its folder (see `dominoes/sw.js`). All games share one cache storage, so name caches with a unique prefix and only delete caches with that prefix. Small single-file games can instead be added to `FILES` in the root `sw.js`.
+8. **Save keys:** prefix `localStorage` / IndexedDB names with the game's name (for example `dominoRally.v1`), since every game shares one origin.
+
+## Kid-friendly basics
+- Large touch targets (at least 44 px, ideally 64 px or more), emoji plus a single-word label, as little reading as possible.
+- No way to lose progress by accident: confirm destructive actions, autosave.
+- Test on an iPad-sized viewport (1180×820) and a phone size.

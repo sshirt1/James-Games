@@ -1,9 +1,17 @@
-# Charge Rush
+# James Games 🎮
 
-A simple touch game: drag gadgets onto charging pads before their batteries run out. Each device charged to 100% scores a point; three dead devices end the game.
+A collection of small touch games for kids, made for iPad (Safari) and working in any modern browser. The site is plain HTML and JavaScript with no build step, served by GitHub Pages from the `main` branch.
 
-The whole game is `index.html`, with no build step. It is designed for iPad (Safari) but works in any modern browser.
+- **Home page:** `index.html` shows a big tile for every game.
+- **Each game lives in its own folder.**
 
-## Domino Rally
+| Game | Folder | What it is |
+|---|---|---|
+| 🁢 Domino Rally | [`dominoes/`](dominoes/) | 3D domino building: build runs, tricks and towers, then knock them down and replay. Design: [`dominoes/DESIGN.md`](dominoes/DESIGN.md) |
+| 🔋 Charge Rush | [`charge-rush/`](charge-rush/) | Drag gadgets onto charging pads before their batteries run out. |
 
-`dominoes/` holds a second game: a 3D domino-building toy for kids. You build runs (taps, 5 or 10 at a time, drawing, or tricks like stairs, spirals and towers), knock them down with a finger, stick, ball or car, and replay the fall. Open `dominoes/index.html`. The design is in [`dominoes/DESIGN.md`](dominoes/DESIGN.md).
+## Adding a new game
+See [`CLAUDE.md`](CLAUDE.md). In short: make a new folder with an `index.html` and a `thumb.jpg`, add a 🏠 link back to `../`, and add one entry to the `GAMES` list in the root `index.html`.
+
+## On the iPad
+Open the site in Safari, then tap **Share → Add to Home Screen**. It opens full-screen like an app and works offline.
