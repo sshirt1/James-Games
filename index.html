@@ -24,7 +24,10 @@ h1{margin:8px 0 4px;text-align:center;font-size:clamp(40px,8vw,72px);font-weight
 h1 span{display:inline-block;animation:bob 2.4s ease-in-out infinite}
 @keyframes bob{50%{transform:translateY(-6px)}}
 .sub{text-align:center;margin:0 0 28px;opacity:.85;font-size:20px}
-#games{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:24px;max-width:1100px;margin:0 auto}
+section{max-width:1140px;margin:0 auto 34px;padding:18px 20px 26px;border-radius:30px;background:rgba(255,255,255,.07)}
+section h2.sec{margin:0 0 4px;font-size:clamp(28px,4.5vw,40px);font-weight:800}
+section .secsub{margin:0 0 18px;opacity:.8;font-size:17px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:24px;}
 .game{display:block;text-decoration:none;color:inherit;background:#fff;border-radius:26px;overflow:hidden;
   box-shadow:0 10px 0 rgba(0,0,0,.25),0 14px 30px rgba(0,0,0,.3);transition:transform .12s}
 .game:active{transform:translateY(6px) scale(.98);box-shadow:0 4px 0 rgba(0,0,0,.25)}
@@ -46,19 +49,31 @@ footer{text-align:center;opacity:.6;font-size:14px;margin-top:36px}
 // ── The list of games. To add a game: put it in its own folder (with index.html
 //    and a 16:10 thumb.jpg) and add one entry here. Newest games go first.
 //    Use `emoji` for the little badge, or `icon` for an image instead.
+//    `section` puts the game in one of the SECTIONS below.
+const SECTIONS = [
+  { id: 'kids',  title: '🧸 Kids Games',          sub: 'Quick, fun games to tap and play.' },
+  { id: 'board', title: '🎲 Card & Board Games',  sub: 'Strategy games to play against the computer or with family.' },
+];
 const GAMES = [
-  { folder: 'pinochle',    name: 'Pinochle',     icon: 'pinochle/img/logo-180.png', color: '#1f7a4d',
+  { folder: 'pinochle',    section: 'board', name: 'Pinochle',     icon: 'pinochle/img/logo-180.png', color: '#1f7a4d',
     blurb: 'Play Clabyosh with the family or the computer!' },
-  { folder: 'tile-tycoon', name: 'Tile Tycoon',  emoji: '🏢', color: '#4c6ef5',
+  { folder: 'tile-tycoon', section: 'board', name: 'Tile Tycoon',  emoji: '🏢', color: '#4c6ef5',
     blurb: 'Build companies, buy shares, and get rich in mergers!' },
-  { folder: 'dominoes',    name: 'Domino Rally', icon: 'dominoes/icon-512.png', color: '#ff7a59',
+  { folder: 'dominoes',    section: 'kids',  name: 'Domino Rally', icon: 'dominoes/icon-512.png', color: '#ff7a59',
     blurb: 'Build giant domino runs and knock them down!' },
-  { folder: 'charge-rush', name: 'Charge Rush',  emoji: '🔋', color: '#2bb673',
+  { folder: 'charge-rush', section: 'kids',  name: 'Charge Rush',  emoji: '🔋', color: '#2bb673',
     blurb: 'Charge the gadgets before their batteries die!' },
 ];
 
-const box = document.getElementById('games');
-for (const g of GAMES) {
+const main = document.getElementById('games');
+for (const sec of SECTIONS) {
+  const games = GAMES.filter((g) => (g.section || 'kids') === sec.id);
+  if (!games.length) continue;
+  const el = document.createElement('section');
+  el.innerHTML = `<h2 class="sec">${sec.title}</h2><p class="secsub">${sec.sub}</p><div class="grid"></div>`;
+  main.append(el);
+  const box = el.querySelector('.grid');
+  for (const g of games) {
   const a = document.createElement('a');
   a.className = 'game';
   a.href = g.folder + '/';
@@ -67,6 +82,7 @@ for (const g of GAMES) {
     <div class="info"><div class="emoji">${g.icon ? `<img src="${g.icon}" alt="" style="width:48px;height:48px;border-radius:12px;aspect-ratio:1">` : g.emoji}</div>
     <div><h2>${g.name}</h2><p>${g.blurb}</p></div><div class="play">Play ▶</div></div>`;
   box.append(a);
+  }
 }
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
