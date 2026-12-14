@@ -114,4 +114,19 @@ t('game ends after everyone picks; ties share the win', () => {
   assert.deepStrictEqual(E.places(S), [1, 1]);
 });
 
+t('no time limit, adding time, and taken-out players can\'t win', () => {
+  const S = game(3, { writeTime: 0 });
+  E.startTurn(S, 0);
+  assert.strictEqual(S.endsAt, 30000);
+  assert.strictEqual(E.addTime(S, 30000, 10000), null);
+  assert.strictEqual(S.endsAt, 60000);
+  E.autoPick(S, 0);
+  assert.strictEqual(S.endsAt, 0);
+  assert(E.addTime(S, 30000, 0), 'no clock to add to');
+  E.answer(S, 2, 'x'); E.startVote(S, 0); E.vote(S, 0, 2); E.vote(S, 1, 2); E.finishVote(S, []);
+  S.players[2].out = true; S.turn = S.total - 1;
+  E.next(S, 0);
+  assert.deepStrictEqual(S.winners, [0, 1]);
+});
+
 console.log(`\n${n} checks passed`);

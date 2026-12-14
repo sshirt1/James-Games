@@ -51,6 +51,9 @@ header h1{margin:0;font-size:24px;white-space:nowrap}
 .pl .sc{background:var(--gold);color:var(--dark);border-radius:10px;padding:1px 8px;font-weight:900;font-size:18px;white-space:nowrap}
 .pl.me{border-color:#4dabf7}
 .pl.picker{background:rgba(255,212,59,.3)}
+.pl.out{opacity:.5}
+.lob.out{opacity:.55}
+.kick{min-height:48px;min-width:48px;padding:0 12px;background:rgba(255,107,107,.25);font-weight:800;font-size:16px;flex:none}
 .av{position:relative;display:inline-flex;align-items:center;line-height:1;font-size:24px}
 /* the middle */
 #stageWrap{flex:1;min-height:0;overflow:auto;padding:4px 12px 20px;-webkit-overflow-scrolling:touch}
@@ -189,6 +192,7 @@ video.cam.mirror{transform:translate(-50%,-50%) scaleX(-1)}
     <span id="roomTag"></span>
     <button class="icon" id="micBtn" aria-label="Microphone" style="display:none">🔇</button>
     <button class="icon" id="camBtn" aria-label="Camera" style="display:none">🚫</button>
+    <button class="icon" id="peopleBtn" aria-label="Players (host)" style="display:none">👥</button>
     <button class="icon" id="helpBtn" aria-label="How to play">❓</button>
     <button class="icon" id="menuBtn" aria-label="Menu">☰</button>
   </header>

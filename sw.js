@@ -2,7 +2,7 @@
 // but always picks up new versions when there is a connection.
 // Every game on the site shares one cache storage, so only touch caches with our own prefix.
 const PREFIX = 'james-games-';
-const CACHE = PREFIX + 'v16';
+const CACHE = PREFIX + 'v20';
 // The home page and the small games. Bigger games (like dominoes/) have their own sw.js.
 const FILES = ['./', './index.html', './manifest.json', './icon-512.png', './dominoes/thumb.jpg',
   './stats/', './stats/index.html',
@@ -15,7 +15,8 @@ const FILES = ['./', './index.html', './manifest.json', './icon-512.png', './dom
   './mind-match/', './mind-match/index.html', './mind-match/engine.js', './mind-match/game.js', './mind-match/net.js', './mind-match/cards.js', './mind-match/thumb.jpg',
   './family-game/', './family-game/index.html', './family-game/engine.js', './family-game/game.js', './family-game/net.js', './family-game/questions.js', './family-game/thumb.jpg',
   './letter-lists/', './letter-lists/index.html', './letter-lists/engine.js', './letter-lists/game.js', './letter-lists/net.js', './letter-lists/words.js', './letter-lists/thumb.jpg',
-  // shared with Pinochle: online play and family accounts (Tile Tycoon, Yaniv, Casino, Chinese Patience, Mind Match, Capture the Flag, Letter Lists and the Family Game load these)
+  './two-truths/', './two-truths/index.html', './two-truths/engine.js', './two-truths/game.js', './two-truths/net.js', './two-truths/thumb.jpg',
+  // shared with Pinochle: online play and family accounts (Tile Tycoon, Yaniv, Casino, Chinese Patience, Mind Match, Capture the Flag, Letter Lists, Two Truths and the Family Game load these)
   './pinochle/vendor/peerjs.min.js', './pinochle/vendor/supabase.js', './pinochle/js/account.js', './pinochle/js/config.js',
   './pinochle/js/avatar.js', './pinochle/js/media.js'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting())); });

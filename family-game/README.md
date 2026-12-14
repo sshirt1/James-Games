@@ -8,7 +8,8 @@ A party game of funny, open-ended questions for 2–10 players (3 or more is bes
 - **Voting:** everyone sees all the answers, with no names, and taps the best one. You can't vote for your own, and you can change your vote until time's up.
 - **Scoring:** +1 for each vote your answer gets, −1 if you didn't send an answer, and −1 if you sent an answer but didn't vote. Someone who isn't connected loses no points.
 - **Results:** after each question, everyone sees who wrote what, who voted for each answer, any penalties and the scores. The host taps ▶️ to go on.
-- **Host choices:** time to pick (30 sec–1½ min), time to write (1–3 min), time to vote (30 sec–1½ min), and how many times around the table (1, 2 or 3; everyone picks once each time around). The host can also skip ahead (⏭️) if someone has wandered off.
+- **Host choices:** time to pick (30 sec–1½ min), time to write (1–3 min), time to vote (30 sec–1½ min), each with a ∞ no-limit choice, and how many times around the table (1, 2 or 3; everyone picks once each time around).
+- **Host tools, so nobody gets stuck:** ⏭️ go on without waiting, ➕ add 30 seconds, and 👥 take a player out (the game stops waiting for them and they lose no points while out) or let them back in. A player who was taken out can also rejoin with the code.
 - **The end:** the highest score wins, and ties share the win. **📄 See the report** shows the final scores and, for every question, who picked it, everyone's answer, who voted for it, who they voted for and their points. **🖨️ Save as PDF** opens the print window; on iPad, choose Save to Files or share from there to keep the PDF. Everyone in the game can open it.
 - **Sign-in** (optional) with the family games account shared with Pinochle shows each player's cartoon avatar. The game keeps no stats.
 

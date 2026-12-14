@@ -7,7 +7,8 @@
 //  -1 if you didn't send an answer,
 //  -1 if you sent an answer but didn't vote (when there was something to vote for).
 // The game lasts 1, 2 or 3 times around the table (everyone picks once each time around). Highest score
-// wins; ties share the win. Every turn is kept in S.history for the end-of-game report.
+// wins; ties share the win. The host can set "no limit" on any timer, add time, and take players out
+// (they are then treated like players who aren't connected: not waited for, not picking, no penalties). Every turn is kept in S.history for the end-of-game report.
 (function (root) {
   'use strict';
   const BANK = root.FG_QUESTIONS || (typeof require !== 'undefined' ? require('./questions.js').QUESTIONS : []);
@@ -21,6 +22,8 @@
     return a;
   }
   const clean = (t, max) => String(t ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
+  // A time limit in seconds; 0 means no limit (endsAt 0: the host goes on when ready).
+  const until = (now, secs) => (secs > 0 ? now + secs * 1000 : 0);
   const same = (a, b) => clean(a, 999).toLowerCase() === clean(b, 999).toLowerCase();
 
   // players: [{ name }]; cfg: { pickTime, writeTime, voteTime (seconds), laps };
@@ -70,14 +73,14 @@
     S.phase = 'pick';
     S.q = null; S.answers = {}; S.shown = []; S.votes = {}; S.last = null;
     drawOffer(S);
-    S.endsAt = now + S.cfg.pickTime * 1000;
+    S.endsAt = until(now, S.cfg.pickTime);
   }
 
   function beginWrite(S, q, now) {
     S.q = q;
     S.phase = 'write';
     S.offer = [];
-    S.endsAt = now + S.cfg.writeTime * 1000;
+    S.endsAt = until(now, S.cfg.writeTime);
   }
 
   // choice: { kind: 'bank', i } (one of S.offer) | { kind: 'sent', i } (index in S.sent) | { kind: 'own', text }
@@ -144,7 +147,7 @@
     S.shown = shuffle(Object.keys(S.answers).map(Number));
     S.votes = {};
     S.phase = 'vote';
-    S.endsAt = now + S.cfg.voteTime * 1000;
+    S.endsAt = until(now, S.cfg.voteTime);
     // Nothing anyone can vote for (no answers, or only one person answered and nobody else is here): skip it.
     if (!S.players.some((_, k) => canVote(S, k))) finishVote(S, []);
   }
@@ -186,13 +189,23 @@
     S.endsAt = 0;
   }
 
+  // The host gives everyone more time (only when there's a clock).
+  function addTime(S, ms, now = Date.now()) {
+    if (!['pick', 'write', 'vote'].includes(S.phase)) return 'Nothing to wait for now.';
+    if (!S.endsAt) return 'There’s no time limit.';
+    S.endsAt = Math.max(S.endsAt, now) + ms;
+    return null;
+  }
+
   const isLast = (S) => S.turn + 1 >= S.total;
   function next(S, now = Date.now(), away = []) {
     if (S.phase !== 'reveal') return 'Not yet.';
     if (isLast(S)) {
       S.phase = 'over';
-      const top = Math.max(...S.scores);
-      S.winners = S.scores.map((s, k) => (s === top ? k : -1)).filter((k) => k >= 0);
+      // Players the host took out of the game can't win.
+      const can = S.players.map((p, k) => k).filter((k) => !S.players[k].out);
+      const top = Math.max(...can.map((k) => S.scores[k]));
+      S.winners = can.filter((k) => S.scores[k] === top);
       S.endedAt = Date.now();
       return null;
     }
@@ -207,7 +220,7 @@
 
   const api = {
     newGame, startTurn, pick, autoPick, moreChoices, answer, answered, allAnswered, startVote, canVote, vote,
-    votesDone, finishVote, next, isLast, places, clean, same, BANK, MAX_Q, MAX_A,
+    votesDone, finishVote, addTime, next, isLast, places, clean, same, BANK, MAX_Q, MAX_A,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.FamilyGameEngine = api;

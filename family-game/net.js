@@ -65,6 +65,15 @@ export class NetHost {
     });
     conn.on('error', () => {});
   }
+  // The host takes a player out: forget their connection first (so it doesn't count as leaving), tell them, close it.
+  kick(seat, msg) {
+    for (const [c, s] of [...this.conns]) {
+      if (s !== seat) continue;
+      this.conns.delete(c);
+      if (c.open) c.send(msg);
+      setTimeout(() => { try { c.close(); } catch (e) { /* */ } }, 600);
+    }
+  }
   setSeat(conn, seat) { this.conns.set(conn, seat); }
   send(seat, msg) { for (const [c, s] of this.conns) if (s === seat && c.open) c.send(msg); }
   sendConn(conn, msg) { if (conn.open) conn.send(msg); }
