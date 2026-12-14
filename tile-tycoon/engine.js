@@ -76,12 +76,16 @@ function flood(s, start, ch, from = []) {
   }
 }
 
+// Per-player numbers kept for the stats screen.
+const st = (p) => p.stats || (p.stats = { bonuses: 0, founded: 0, mergers: 0 });
+
 function log(s, msg) { s.log.push(msg); if (s.log.length > 60) s.log.shift(); }
 
 function newGame(cfg, rnd = Math.random) {
   const s = {
-    v: 1, board: Array(N).fill(EMPTY), pool: shuffle([...Array(N).keys()], rnd),
-    players: cfg.map((c) => ({ name: c.name, ai: !!c.ai, cash: START_CASH, tiles: [], shares: Array(NC).fill(0) })),
+    v: 1, id: 'tt-' + Date.now().toString(36) + '-' + Math.floor(rnd() * 1e9).toString(36), startedAt: Date.now(),
+    board: Array(N).fill(EMPTY), pool: shuffle([...Array(N).keys()], rnd),
+    players: cfg.map((c) => ({ name: c.name, ai: !!c.ai, cash: START_CASH, tiles: [], shares: Array(NC).fill(0), stats: { bonuses: 0, founded: 0, mergers: 0 } })),
     cur: 0, phase: 'play', merge: null, pending: null, log: [], lastTile: -1, turn: 1, skips: 0, final: null,
   };
   // Everyone draws one tile; it goes on the board and the lowest tile goes first.
@@ -128,7 +132,7 @@ function playTile(s, t) {
 
 function foundChain(s, ch) {
   const p = s.players[s.cur], t = s.pending.tile;
-  flood(s, t, ch); s.pending = null;
+  flood(s, t, ch); s.pending = null; st(p).founded++;
   let msg = `${p.name} started ${cn(ch)}!`;
   if (bank(s, ch) > 0) { p.shares[ch]++; msg += ' (+1 free share)'; }
   log(s, msg);
@@ -141,6 +145,7 @@ function beginMerge(s, tile, chains, surv) {
   const z = sizes(s);
   const defuncts = chains.filter((c) => c !== surv).sort((a, b) => z[b] - z[a]);
   s.merge = { tile, surv, defuncts, k: 0, j: 0, order: [], bonuses: [], dsize: 0 };
+  st(s.players[s.cur]).mergers++;
   startDefunct(s);
 }
 
@@ -160,7 +165,7 @@ function startDefunct(s) {
   const m = s.merge, d = m.defuncts[m.k];
   m.dsize = sizeOf(s, d);
   m.bonuses = bonusesFor(s, d, m.dsize);
-  for (const b of m.bonuses) s.players[b.k].cash += b.amt;
+  for (const b of m.bonuses) { s.players[b.k].cash += b.amt; st(s.players[b.k]).bonuses += b.amt; }
   log(s, `Merger! ${cn(m.surv)} takes over ${cn(d)}.`);
   for (const b of m.bonuses) log(s, `${s.players[b.k].name} gets a ${money(b.amt)} bonus (${b.kind})`);
   m.order = []; m.j = 0;
@@ -240,7 +245,7 @@ function finish(s, why) {
   const z = sizes(s), fin = { why, chains: [], before: s.players.map((p) => p.cash) };
   for (let c = 0; c < NC; c++) if (z[c] > 0) {
     const b = bonusesFor(s, c, z[c]);
-    for (const x of b) s.players[x.k].cash += x.amt;
+    for (const x of b) { s.players[x.k].cash += x.amt; st(s.players[x.k]).bonuses += x.amt; }
     fin.chains.push({ ch: c, bonuses: b });
   }
   for (const p of s.players) for (let c = 0; c < NC; c++) if (z[c] > 0) { p.cash += p.shares[c] * priceAt(c, z[c]); p.shares[c] = 0; }
