@@ -75,4 +75,19 @@ t('long random games finish', () => {
     assert.equal(S.phase, 'over'); assert.ok(S.winners.length >= 1);
   }
 });
+t('duo: 2 players, one team, rounds only', () => {
+  assert.match(E.checkSetup({ players: P(3), mode: 'duo', picks: 5, bank }), /exactly 2/);
+  const S = E.newGame({ players: P(2), mode: 'duo', picks: 3, orderBonus: true, bank, seed: 5, end: { type: 'points', value: 3 } });
+  assert.deepEqual(S.sides, [[0, 1]]); assert.equal(S.end.type, 'rounds');
+  assert.equal(E.maxRound(S), 6);
+  const d = S.deck;
+  E.lockIn(S, 0, [d[0], d[1], d[2]]); E.lockIn(S, 1, [d[0], d[2], d[1]]);
+  E.reveal(S);
+  assert.deepEqual(S.scores, [4]); assert.equal(S.phase, 'reveal');
+  E.nextRound(S); E.nextRound(S);
+  E.lockIn(S, 0, [d[0], d[1], d[2]]); E.lockIn(S, 1, [d[5], d[6], d[7]]);
+  E.reveal(S); E.nextRound(S);
+  E.lockIn(S, 0, [d[0], d[1], d[2]]); E.reveal(S);
+  assert.equal(S.phase, 'over'); assert.deepEqual(S.winners, [0]); assert.equal(S.round, 3);
+});
 console.log(`${ok} checks passed`);

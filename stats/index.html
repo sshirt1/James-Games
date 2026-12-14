@@ -93,6 +93,7 @@ const GAMES = [
   { key: 'pinochle',   fn: 'pinochle_leaderboard',   name: 'Pinochle',    emoji: '🂭', color: '#1f7a4d' },
   { key: 'tiletycoon', fn: 'tiletycoon_leaderboard', name: 'Tile Tycoon', emoji: '🏢', color: '#4c6ef5' },
   { key: 'mindmatch',  fn: 'mind_match_leaderboard',  name: 'Mind Match',  emoji: '🧠', color: '#7048e8' },
+  { key: 'ctf',        fn: 'capture_the_flag_leaderboard', name: 'Capture the Flag', emoji: '🚩', color: '#2f9e44' },
 ];
 const MIN_FOR_PCT = 5; // games needed before a win % can earn the "best win rate" trophy
 
@@ -167,6 +168,8 @@ function awards() {
     { ico: '🤝', what: 'Most Tile Tycoon mergers', c: '#4c6ef5', t: top((p) => num(p.tiletycoon?.mergers)), fmt: (v) => `${v} mergers` },
     { ico: '♠️', what: 'Most Casino spades', c: '#14774a', t: top((p) => num(p.casino?.spades)), fmt: (v) => `${v} spades` },
     { ico: '📦', what: 'Most cards loaded on others (Chinese Patience)', c: '#c92a2a', t: top((p) => num(p.chinesepatience?.loaded)), fmt: (v) => `${v} cards` },
+    { ico: '🚩', what: 'Most flags captured (Capture the Flag)', c: '#2f9e44', t: top((p) => num(p.ctf?.flags)), fmt: (v) => `${v} flags` },
+    { ico: '⚔️', what: 'Most knock-outs (Capture the Flag)', c: '#2f9e44', t: top((p) => num(p.ctf?.knockouts)), fmt: (v) => `${v} pieces` },
     { ico: '🧱', what: 'Most Casino builds', c: '#14774a', t: top((p) => num(p.casino?.builds)), fmt: (v) => `${v} builds` },
   ];
   return list.filter((a) => a.t).map((a) => {

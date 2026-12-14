@@ -5,7 +5,9 @@
 //    same spot when the order bonus is on).
 //  - Everyone mode: you score 1 point for each picture you share with each other player (+1 for the
 //    same spot with the bonus on).
-// The game ends at a target score or after a set number of rounds, as the host chose.
+//  - Duo mode: exactly 2 players on one team, no opponents. Scored like teams; you play a set number
+//    of rounds and try to beat your best score.
+// The game ends at a target score or after a set number of rounds, as the host chose (Duo: always rounds).
 (function (root) {
   'use strict';
 
@@ -50,7 +52,7 @@
   const newId = () => Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
 
   // ---------------------------------------------------------------- setup
-  // opts: { players: [{name, ...}], mode: 'teams'|'everyone', teams: [[seat, seat], ...] (teams mode),
+  // opts: { players: [{name, ...}], mode: 'teams'|'everyone'|'duo', teams: [[seat, seat], ...] (teams mode),
   //         picks: 3|5, orderBonus: bool, end: {type: 'points'|'rounds', value}, bank: [ids], seed }
   function checkSetup(opts) {
     const n = opts.players.length;
@@ -64,6 +66,8 @@
         for (const k of pair) { if (!(k >= 0 && k < n) || seen.has(k)) return 'Every player must be on one team.'; seen.add(k); }
       }
       if (seen.size !== n) return 'Every player must be on one team.';
+    } else if (opts.mode === 'duo') {
+      if (n !== 2) return 'Duo is for exactly 2 players.';
     } else if (n < 2) return 'You need at least 2 players.';
     if (![3, 5].includes(opts.picks)) return 'Pick 3 or 5 cards.';
     if ((opts.bank || []).length < DECK_SIZE) return 'Not enough picture cards.';
@@ -78,11 +82,12 @@
     if (err) throw new Error(err);
     const r = rng(opts.seed ?? Math.floor(Math.random() * 2 ** 31));
     const n = opts.players.length;
-    const teams = opts.mode === 'teams' ? opts.teams.map((p) => p.slice()) : opts.players.map((_, k) => [k]);
+    const duo = opts.mode === 'duo';
+    const teams = duo ? [[0, 1]] : opts.mode === 'teams' ? opts.teams.map((p) => p.slice()) : opts.players.map((_, k) => [k]);
     const S = {
       v: 1, id: newId(), startedAt: Date.now(),
       mode: opts.mode, pickCount: opts.picks, orderBonus: !!opts.orderBonus,
-      end: { type: opts.end?.type === 'rounds' ? 'rounds' : 'points', value: Math.max(1, Number(opts.end?.value) || 15) },
+      end: { type: duo || opts.end?.type === 'rounds' ? 'rounds' : 'points', value: Math.max(1, Number(opts.end?.value) || (duo ? 8 : 15)) },
       players: opts.players.map((p) => ({ ...p, stats: { matches: 0, sameSpot: 0, perfect: 0 } })),
       sides: teams,                         // who scores together (a team of 2, or one player)
       scores: teams.map(() => 0),
@@ -174,7 +179,7 @@
       }
     }
     const sidePts = S.sides.map(() => 0);
-    if (S.mode === 'teams') {
+    if (S.mode !== 'everyone') {   // teams and duo: partners score together
       S.sides.forEach(([a, b], i) => {
         const p = pairs.find((x) => x.a === Math.min(a, b) && x.b === Math.max(a, b));
         sidePts[i] = p.pts;
@@ -225,10 +230,12 @@
     return S.scores.map((s) => 1 + S.scores.filter((x) => x > s).length);
   }
   const sideOf = (S, seat) => S.sides.findIndex((t) => t.includes(seat));
+  // The most points a team can get in one round (every picture matched, in the same spot with the bonus).
+  const maxRound = (S) => S.pickCount * (S.orderBonus ? 2 : 1);
 
   const api = {
     DECK_SIZE, TOPICS, rng, shuffle, checkSetup, defaultTeams, newGame, setTopic, lockIn, unlock, waitingFor, allIn,
-    compare, pairPoints, reveal, nextRound, places, sideOf, cleanTopic,
+    compare, pairPoints, reveal, nextRound, places, sideOf, cleanTopic, maxRound,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.MindMatchEngine = api;

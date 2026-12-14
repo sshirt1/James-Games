@@ -7,7 +7,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#1b3a26">
 <title>Capture the Flag</title>
-<meta name="claude:search" content="Capture the Flag is a hidden-army strategy board game (in the style of the classic flag-capture war game) for iPad or the web. Each side secretly sets up an army of animals numbered 1 to 10 plus bombs and a flag in its back rows, on a grassy field with two lakes. On your turn move one animal one square; the rabbit (2) runs any distance in a straight line. Move onto an enemy piece to attack: both are shown, the bigger number wins and a tie knocks both out. The mouse (1) beats the dragon (10) when the mouse attacks. Bombs never move and knock out any attacker except the badger (3). Capture the enemy flag to win. Pieces: Dragon 10, Elephant 9, Lion 8, Bear 7, Wolf 6, Fox 5, Boar 4, Badger 3, Rabbit 2, Mouse 1, Bomb, Flag. Modes: on one device against the computer (Easy or Smart); people play each other online with a room code, each on their own device. Team Battle for 4 players on two boards works like bughouse chess: partners play on different boards, every enemy piece you knock out (bombs too) goes to your partner, who can drop it secretly onto their own home rows instead of moving; a captured flag goes to the partner, who can keep it in hand while their own flag is on their board, but otherwise must put it down within 3 turns; a team wins by holding all four flags. Team Battle can be played offline with you and a computer partner against two computers, or online with any mix of people and computers. Board sizes: Classic 10x10 with 40 pieces each (the default), or Quick 8x8 with 24, with a table showing which pieces are fewer. Setup helpers: mix up, smart setup and tap-two-to-swap. Kid help: legal moves glow, a big battle pop-up shows who won, an enemy-pieces-left list, and an illustrated how-to-play. Autosaves offline games.">
+<meta name="claude:search" content="Capture the Flag is a hidden-army strategy board game (in the style of the classic flag-capture war game) for iPad or the web. Each side secretly sets up an army of animals numbered 1 to 10 plus bombs and a flag in its back rows, on a grassy field with two lakes. On your turn move one animal one square; the rabbit (2) runs any distance in a straight line. Move onto an enemy piece to attack: both are shown, the bigger number wins and a tie knocks both out. The mouse (1) beats the dragon (10) when the mouse attacks. Bombs never move and knock out any attacker except the badger (3). Capture the enemy flag to win. Pieces: Dragon 10, Elephant 9, Lion 8, Bear 7, Wolf 6, Fox 5, Boar 4, Badger 3, Rabbit 2, Mouse 1, Bomb, Flag. Modes: on one device against the computer (Easy or Smart); people play each other online with a room code, each on their own device, with optional microphone and camera (video shows where their avatar is). Signed-in players use the family accounts shared with Pinochle, show their cartoon avatar (🎨 Avatar), and their finished games count in Capture the Flag stats and on the Family Stats page (wins, flags captured, knock-outs, Team Battle partners). Team Battle for 4 players on two boards works like bughouse chess: partners play on different boards, every enemy piece you knock out (bombs too) goes to your partner, who can drop it secretly onto their own home rows instead of moving; a captured flag goes to the partner, who can keep it in hand while their own flag is on their board, but otherwise must put it down within 3 turns; a team wins by holding all four flags. Team Battle can be played offline with you and a computer partner against two computers, or online with any mix of people and computers. Board sizes: Classic 10x10 with 40 pieces each (the default), or Quick 8x8 with 24, with a table showing which pieces are fewer. Setup helpers: mix up, smart setup and tap-two-to-swap. Kid help: legal moves glow, a big battle pop-up shows who won, an enemy-pieces-left list, and an illustrated how-to-play. Autosaves offline games.">
 <link rel="icon" href="../icon-512.png">
 <link rel="apple-touch-icon" href="../icon-512.png">
 <style>
@@ -113,13 +113,6 @@ header h1{margin:0;font-size:24px;white-space:nowrap}
 #battle .sub{font-size:17px;color:var(--muted);margin-top:4px}
 
 /* pop-ups */
-/* camera pictures sit where a player's face goes (same as Yaniv, Casino and the others) */
-.pav{position:relative;display:inline-grid;place-items:center;width:30px;height:30px;font-size:22px;vertical-align:middle;margin-right:4px}
-.icon.on{background:#2bb673}
-.has-video{min-width:96px;min-height:72px}
-.has-video>:not(video.cam){visibility:hidden}
-video.cam{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:96px;height:72px;object-fit:cover;border-radius:12px;background:#000;box-shadow:0 2px 8px rgba(0,0,0,.4)}
-video.cam.mirror{transform:translate(-50%,-50%) scaleX(-1)}
 #overlay{position:fixed;inset:0;background:rgba(0,20,10,.7);display:none;place-items:center;z-index:10;padding:16px}
 #overlay.show{display:grid}
 #overlay.solid{background:#12291b}
@@ -157,6 +150,32 @@ input.codein{text-transform:uppercase;letter-spacing:6px;font-weight:900;text-al
 #toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,40px);background:var(--gold);color:#14532d;font-weight:800;padding:12px 18px;border-radius:14px;opacity:0;transition:.25s;z-index:20;pointer-events:none;max-width:90vw;text-align:center}
 #toast.show{opacity:1;transform:translate(-50%,0)}
 .soft{color:var(--muted);font-weight:500}
+/* players, avatars and camera pictures */
+.plr .pav,.seatrow .pav{width:40px;height:40px;flex:none;position:relative;display:grid;place-items:center;font-size:28px;line-height:1;border-radius:50%;background:rgba(255,255,255,.12)}
+.plr.red .pav{box-shadow:0 0 0 3px var(--red)}.plr.blue .pav{box-shadow:0 0 0 3px var(--blue)}
+.plr .pn{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.seatrow{display:flex;align-items:center;gap:8px}
+.has-video{min-width:96px !important;min-height:72px !important;border-radius:12px !important;background:none !important}
+.has-video>:not(video.cam){visibility:hidden}
+video.cam{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:96px;height:72px;object-fit:cover;border-radius:12px;background:#000;box-shadow:0 2px 8px rgba(0,0,0,.4)}
+video.cam.mirror{transform:translate(-50%,-50%) scaleX(-1)}
+.icon.on{background:#2bb673}
+/* sign-in and stats */
+.acct{background:rgba(255,255,255,.08);border-radius:14px;padding:10px;margin:8px 0;text-align:center}
+.acct .btn.small{min-height:44px;font-size:16px}
+.avbtn{width:56px;height:56px;padding:0;border:3px solid rgba(255,255,255,.7);border-radius:50%;background:rgba(255,255,255,.15);font-size:28px;cursor:pointer;overflow:hidden;vertical-align:middle}
+.prow{display:flex;gap:8px}
+.note{color:#ffe066;font-weight:700}
+.link{background:none;color:#a5d8ff;text-decoration:underline;padding:4px;font-size:15px;min-height:0}
+.modal h3{margin:8px 0}
+.modal h4{margin:14px 0 6px;color:var(--muted);text-align:left}
+.statgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:8px}
+.stat{background:rgba(255,255,255,.08);border-radius:12px;padding:8px}
+.stat b{display:block;font-size:24px}
+.stat span{font-size:14px;color:var(--muted)}
+table.stable{width:100%;border-collapse:collapse;font-size:15px}
+table.stable td,table.stable th{padding:4px;border-bottom:1px solid rgba(255,255,255,.08);text-align:left}
+table.stable th{color:var(--muted);font-size:13px}
 table.army{width:100%;border-collapse:collapse;font-size:15px;margin-top:4px}
 table.army td,table.army th{padding:3px 6px;border-bottom:1px solid rgba(255,255,255,.1);text-align:center}
 table.army td:first-child,table.army th:first-child{text-align:left}
@@ -202,8 +221,9 @@ details.armybox summary{font-weight:800;cursor:pointer;min-height:36px;display:f
 <div id="overlay"><div class="modal" id="modal"></div></div>
 <div id="toast"></div>
 <div id="audio" hidden></div>
-<!-- Online play uses the PeerJS library that Pinochle ships. -->
+<!-- Online play, family accounts and stats reuse Pinochle's libraries and sign-in, like Yaniv. -->
 <script src="../pinochle/vendor/peerjs.min.js"></script>
+<script src="../pinochle/vendor/supabase.js"></script>
 <script src="./engine.js"></script>
 <script type="module" src="./game.js"></script>
 </body>
