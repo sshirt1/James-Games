@@ -2,7 +2,7 @@
 // but always picks up new versions when there is a connection.
 // Every game on the site shares one cache storage, so only touch caches with our own prefix.
 const PREFIX = 'james-games-';
-const CACHE = PREFIX + 'v8';
+const CACHE = PREFIX + 'v9';
 // The home page and the small games. Bigger games (like dominoes/) have their own sw.js.
 const FILES = ['./', './index.html', './manifest.json', './icon-512.png', './dominoes/thumb.jpg',
   './stats/', './stats/index.html',
@@ -10,6 +10,7 @@ const FILES = ['./', './index.html', './manifest.json', './icon-512.png', './dom
   './charge-rush/', './charge-rush/index.html', './charge-rush/thumb.jpg',
   './tile-tycoon/', './tile-tycoon/index.html', './tile-tycoon/engine.js', './tile-tycoon/game.js', './tile-tycoon/net.js', './tile-tycoon/media.js', './tile-tycoon/thumb.jpg',
   './yaniv/', './yaniv/index.html', './yaniv/engine.js', './yaniv/game.js', './yaniv/net.js', './yaniv/thumb.jpg',
+  './capture-the-flag/', './capture-the-flag/index.html', './capture-the-flag/engine.js', './capture-the-flag/game.js', './capture-the-flag/net.js', './capture-the-flag/thumb.jpg',
   './chinese-patience/', './chinese-patience/index.html', './chinese-patience/engine.js', './chinese-patience/game.js', './chinese-patience/net.js', './chinese-patience/thumb.jpg',
   // shared with Pinochle: online play and family accounts (Tile Tycoon, Yaniv, Casino and Chinese Patience load these)
   './pinochle/vendor/peerjs.min.js', './pinochle/vendor/supabase.js', './pinochle/js/account.js', './pinochle/js/config.js',
