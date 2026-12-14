@@ -9,6 +9,7 @@ A collection of small touch games for kids, made for iPad (Safari) and working i
 
 | Game | Folder | What it is |
 |---|---|---|
+| 🏢 Tile Tycoon | [`tile-tycoon/`](tile-tycoon/) | Board game for 2–6: place tiles to start and grow companies, buy shares, and earn bonuses when a big company swallows a small one. Play against computers or pass-and-play with people. |
 | 🁢 Domino Rally | [`dominoes/`](dominoes/) | 3D domino building: build runs, tricks and towers, then knock them down and replay. Design: [`dominoes/DESIGN.md`](dominoes/DESIGN.md) |
 | 🔋 Charge Rush | [`charge-rush/`](charge-rush/) | Drag gadgets onto charging pads before their batteries run out. |
 
