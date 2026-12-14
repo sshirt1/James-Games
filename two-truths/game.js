@@ -14,8 +14,8 @@ const ONLINE_KEY = 'twoTruths.online.v1', CFG_KEY = 'twoTruths.setup', DRAFT_KEY
 const DONE_KEY = 'twoTruths.reported', PENDING_KEY = 'twoTruths.pendingReports', NAME_KEY = 'twoTruths.name', TOKEN_KEY = 'twoTruths.token';
 const $ = (id) => document.getElementById(id);
 const MAX_PLAYERS = 16;
-const WRITE_TIMES = [[120, '2 min'], [240, '4 min'], [360, '6 min'], [0, '∞ None']];
-const GUESS_TIMES = [[20, '20 s'], [40, '40 s'], [60, '1 min'], [0, '∞ None']];
+const WRITE_TIMES = [[180, '3 min'], [300, '5 min'], [600, '10 min'], [0, '∞ None']];
+const GUESS_TIMES = [[60, '1 min'], [90, '90 s'], [120, '2 min'], [0, '∞ None']];
 const NEXT_TIMES = [[0, '👆 Host taps'], [8, '8 s'], [15, '15 s'], [30, '30 s']];
 const IDEAS = ['I have been to ', 'I once ate ', 'I can ', 'My favorite food is ', 'I have a pet ', 'I was born in ', 'I am scared of ',
   'I once met ', 'I know how to ', 'I broke my ', 'I have never ', 'When I was little, I '];
@@ -27,7 +27,10 @@ let ui = 'menu';         // screen on top: 'menu' | 'stats' | 'help' | 'people' 
 let uiBack = 'menu';
 let statsView = null;
 let kickSeat = -1;
-const cfg = Object.assign({ mode: 'classic', write: 240, guess: 40, next: 15 }, loadJSON(CFG_KEY) || {});
+const DEFAULTS = { mode: 'classic', write: 180, guess: 60, next: 15 };
+const cfg = Object.assign({ ...DEFAULTS }, loadJSON(CFG_KEY) || {});
+// A time saved from an older version that isn't offered anymore goes back to the default.
+for (const [k, opts] of [['write', WRITE_TIMES], ['guess', GUESS_TIMES], ['next', NEXT_TIMES]]) if (!opts.some((o) => o[0] === cfg[k])) cfg[k] = DEFAULTS[k];
 const form = { name: localStorage.getItem(NAME_KEY) || '', code: '', pin: '', signName: '', showSignIn: false };
 if (!localStorage.getItem(TOKEN_KEY)) localStorage.setItem(TOKEN_KEY, Math.random().toString(36).slice(2) + Date.now().toString(36));
 const myToken = localStorage.getItem(TOKEN_KEY);

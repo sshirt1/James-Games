@@ -12,7 +12,7 @@ A party game for 2–16 players, played online. Each person uses their own devic
 
 ## Host tools (so nobody gets stuck)
 
-- **Time limits** (lobby): ✏️ writing 2/4/6 minutes or none, 🤔 guessing 20/40/60 seconds or none, and ⏭️ next round after 8/15/30 seconds or when the host taps. The timer shows on everyone's screen. When it runs out the game goes on: writing starts the rounds with the sentences that are in, guessing shows the answer, and the answer moves to the next round.
+- **Time limits** (lobby): ✏️ writing 3/5/10 minutes or none (3 minutes to start), 🤔 guessing 1 minute/90 seconds/2 minutes or none (1 minute to start), and ⏭️ next round after 8/15/30 seconds or when the host taps. The timer shows on everyone's screen. When it runs out the game goes on: writing starts the rounds with the sentences that are in, guessing shows the answer, and the answer moves to the next round.
 - **⏭️ Go on now:** "Start now without them" while writing, "Show the answer now" while guessing, and "Next round".
 - **➕ More time** (+1 min writing, +30 s guessing) and **⏸️ Wait** (stops the next-round countdown).
 - **👥 Players:** shows who is still writing or guessing and the room code. **✖ Take out** removes someone, so the game stops waiting for them (their device is told). Their points are kept, and they can join again with the code or the host can tap **↩️ Let back in**. In Classic, a removed player's rounds that haven't been played are skipped. In Mixed Up their sentences are mixed into other rounds, so those rounds stay. The host can also ✖ people in the lobby.
