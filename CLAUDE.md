@@ -13,7 +13,7 @@ This repo is **James Games**, a family website of small kids' games (ages roughl
 8. **Save keys:** prefix `localStorage` / IndexedDB names with the game's name (for example `dominoRally.v1`), since every game shares one origin.
 
 ## Shared code between games
-- **Family accounts and online play:** `tile-tycoon/` loads PeerJS, the Supabase client and `account.js` (name + PIN sign-in) from `pinochle/`, so one account works in both games. (Its voice and screen-sharing code, `tile-tycoon/media.js`, is its own.) Tile Tycoon's stats also use the Supabase client that `pinochle/js/account.js` exports as `supabaseClient`, so both games share one sign-in session; keep that export. Keep those files where they are; if you change them, check that Tile Tycoon still works.
+- **Family accounts and online play:** `tile-tycoon/` and `casino/` load PeerJS, the Supabase client and `account.js` (name + PIN sign-in) from `pinochle/`, so one account works in all three games. (Its voice and screen-sharing code, `tile-tycoon/media.js`, is its own.) Tile Tycoon's and Casino's stats also use the Supabase client that `pinochle/js/account.js` exports as `supabaseClient`, so the games share one sign-in session; keep that export. Keep those files where they are; if you change them, check that Tile Tycoon and Casino still work.
 
 ## Kid-friendly basics
 - Large touch targets (at least 44 px, ideally 64 px or more), emoji plus a single-word label, as little reading as possible.
