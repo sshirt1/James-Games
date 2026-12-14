@@ -13,10 +13,7 @@ This repo is **James Games**, a family website of small kids' games (ages roughl
 8. **Save keys:** prefix `localStorage` / IndexedDB names with the game's name (for example `dominoRally.v1`), since every game shares one origin.
 
 ## Shared code between games
-- **Family accounts and online play:** `tile-tycoon/` and `casino/` load PeerJS, the Supabase client and `account.js` (name + PIN sign-in) from `pinochle/`, so one account works in all three games. (Its voice and screen-sharing code, `tile-tycoon/media.js`, is its own.) Tile Tycoon's and Casino's stats also use the Supabase client that `pinochle/js/account.js` exports as `supabaseClient`, so the games share one sign-in session; keep that export. Keep those files where they are; if you change them, check that Tile Tycoon and Casino still work.
-
-## Publishing
-- When a change is ready, Claude merges it into `main` itself (pull request, then merge) so it goes live; don't hand the user merge steps. Only give the user the steps Claude can't do, such as running SQL in Supabase.
+- **Family accounts and online play:** `tile-tycoon/`, `yaniv/` and `casino/` load PeerJS, the Supabase client and `account.js` (name + PIN sign-in) from `pinochle/`, so one account works in all of them. (Tile Tycoon's voice and screen-sharing code, `tile-tycoon/media.js`, is its own.) Their stats also use the Supabase client that `pinochle/js/account.js` exports as `supabaseClient`, so the games share one sign-in session; keep that export. Yaniv keeps its stats in `yaniv_*` tables and Casino in `casino_*` tables. Keep those files where they are; if you change them, check that Tile Tycoon, Yaniv and Casino still work.
 
 ## Kid-friendly basics
 - Large touch targets (at least 44 px, ideally 64 px or more), emoji plus a single-word label, as little reading as possible.
