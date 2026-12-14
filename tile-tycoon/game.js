@@ -4,9 +4,10 @@
 // as Pinochle. Any device can also join as the "board screen" (for a TV or a spare iPad).
 import { NetHost, NetClient, createPeer, randomCode, hostPeerId } from './net.js';
 import { Media } from './media.js';
-import { account, signIn, signOut } from '../pinochle/js/account.js';
+import { account, signIn, signOut, verify, supabaseClient as sb } from '../pinochle/js/account.js';
 
 const KEY = 'tileTycoon.v1', ONLINE_KEY = 'tileTycoon.online.v1', SETUP_KEY = 'tileTycoon.solo';
+const DONE_KEY = 'tileTycoon.reported', PENDING_KEY = 'tileTycoon.pendingReports';
 const FAST_KEY = 'tileTycoon.fast', NAME_KEY = 'tileTycoon.name', TOKEN_KEY = 'tileTycoon.token', HANDVIEW_KEY = 'tileTycoon.handView';
 const $ = (id) => document.getElementById(id);
 const { CHAINS, money, cn, label } = TT;
@@ -15,8 +16,10 @@ const MAX_PLAYERS = 6, WATCH = 100; // seat numbers from 100 up are board screen
 
 let S = null;               // the game (on a joined device: the host's copy, with other hands left out)
 let selTile = null, cart = [], disp = null, timer = 0;
-let ui = null;              // extra screen: 'setup' | 'help' | 'confirmNew' | 'confirmEnd' | 'confirmLeave' | null
-let setupTab = 'offline';   // 'offline' | 'online'
+// Screen on top of the board: 'menu' (main screen) | 'offline' | 'online' | 'stats' | 'help'
+// | 'confirmNew' | 'confirmEnd' | 'confirmLeave' | null (just the game)
+let ui = null, uiBack = 'menu';
+let statsView = null;       // what the stats screen shows: { loading } | { err } | { d, lb }
 let peek = null;            // key of the decision the player is hiding to look at the board
 let fast = localStorage.getItem(FAST_KEY) === '1';
 let handView = localStorage.getItem(HANDVIEW_KEY) === '1';
@@ -65,7 +68,7 @@ const seesCounts = (k) => !!(S.opts?.show || k === mySeat() || S.phase === 'over
 
 /* ───────── game loop (on this device, or on the host) ───────── */
 function pump() {
-  clearTimeout(timer); save(); broadcast(); render(); turnDing();
+  clearTimeout(timer); save(); broadcast(); render(); turnDing(); maybeReport();
   if (!S || S.phase === 'over' || NET.mode === 'client') return;
   const wait = fast ? 350 : 1100;
   if (S.phase === 'bonus') {
@@ -120,7 +123,7 @@ function doAction(a) {
 }
 
 /* ───────── online: host ───────── */
-function lobbySeat(extra) { return { name: 'Player', ai: false, host: false, token: null, peerId: null, mic: false, screen: false, away: false, ...extra }; }
+function lobbySeat(extra) { return { name: 'Player', ai: false, host: false, token: null, userId: null, peerId: null, mic: false, screen: false, away: false, ...extra }; }
 // Seat numbers of connections at or after `from` move by `delta` (a lobby seat was added or removed).
 function shiftConns(from, delta) { for (const [c, s] of NET.net.conns) if (s >= from && s < WATCH) NET.net.conns.set(c, s + delta); }
 
@@ -146,12 +149,12 @@ async function hostGame(resume) {
       const hs = S.online.hostSeat ?? 0;
       NET.seat = hs >= 0 ? hs : WATCH;
       S.players.forEach((p, k) => {
-        if (k === hs) Object.assign(p, { peerId: peer.id, mic: false, screen: false, away: false });
+        if (k === hs) Object.assign(p, { peerId: peer.id, mic: false, screen: false, away: false, userId: account.user?.id || p.userId || null });
         else if (p.remote) Object.assign(p, { away: true, peerId: null, mic: false, screen: false });
       });
     } else {
       S = null; NET.seat = 0; NET.opts = { show: false };
-      NET.lobby = [lobbySeat({ name: myName(), host: true, token: myToken, peerId: peer.id })];
+      NET.lobby = [lobbySeat({ name: myName(), host: true, token: myToken, userId: account.user?.id || null, peerId: peer.id })];
     }
     ui = null; setURL({ host: code });
     pump();
@@ -169,7 +172,8 @@ function hostOnJoin(conn, msg) {
   }
   const name = String(msg.name || 'Player').trim().slice(0, 16) || 'Player';
   const token = typeof msg.token === 'string' ? msg.token.slice(0, 40) : null;
-  const who = { name, token, peerId: conn.peer, mic: false, screen: false, away: false, ai: false, remote: true };
+  const userId = typeof msg.userId === 'string' && /^[0-9a-f-]{36}$/i.test(msg.userId) ? msg.userId : null;
+  const who = { name, token, userId, peerId: conn.peer, mic: false, screen: false, away: false, ai: false, remote: true };
   if (!S) { // still in the lobby
     const L = NET.lobby;
     let i = L.findIndex((x) => token && x.token === token && !x.host);
@@ -219,7 +223,7 @@ function setHostPlays(plays) {
   const L = NET.lobby, i = L.findIndex((x) => x.host);
   if (plays && i < 0) {
     if (L.length >= MAX_PLAYERS) { toast('The room is full.'); return; }
-    L.unshift(lobbySeat({ name: myName() || 'Host', host: true, token: myToken, peerId: NET.peer.id, mic: !!NET.media?.mic, screen: !!NET.media?.screen }));
+    L.unshift(lobbySeat({ name: myName() || 'Host', host: true, token: myToken, userId: account.user?.id || null, peerId: NET.peer.id, mic: !!NET.media?.mic, screen: !!NET.media?.screen }));
     shiftConns(0, 1); NET.seat = 0;
   } else if (!plays && i >= 0) {
     L.splice(i, 1); shiftConns(i + 1, -1); NET.seat = WATCH;
@@ -231,7 +235,7 @@ function startOnline() {
   const L = NET.lobby;
   if (L.length < 2) { toast('Add a computer or wait for someone to join.'); return; }
   S = TT.newGame(L.map((x) => ({ name: x.name, ai: x.ai })));
-  S.players.forEach((p, k) => { const x = L[k]; Object.assign(p, { token: x.token, peerId: x.peerId, mic: x.mic, screen: x.screen, away: false, remote: !x.ai && !x.host }); });
+  S.players.forEach((p, k) => { const x = L[k]; Object.assign(p, { token: x.token, userId: x.userId, peerId: x.peerId, mic: x.mic, screen: x.screen, away: false, remote: !x.ai && !x.host }); });
   S.opts = { show: !!NET.opts.show };
   S.online = { code: NET.code, hostSeat: L.findIndex((x) => x.host) };
   NET.lobby = null; selTile = null; cart = []; disp = null; peek = null;
@@ -240,7 +244,7 @@ function startOnline() {
 // Back to the lobby with the same people, for another game.
 function backToLobby() {
   const hs = S.online?.hostSeat ?? 0;
-  NET.lobby = S.players.map((p, k) => lobbySeat({ name: p.name, ai: p.ai || p.away, host: k === hs, token: p.token, peerId: p.away ? null : p.peerId, mic: p.mic, screen: p.screen }));
+  NET.lobby = S.players.map((p, k) => lobbySeat({ name: p.name, ai: p.ai || p.away, host: k === hs, token: p.token, userId: p.userId, peerId: p.away ? null : p.peerId, mic: p.mic, screen: p.screen }));
   NET.opts = { show: !!S.opts?.show };
   S = null; ui = null; localStorage.removeItem(ONLINE_KEY);
   pump();
@@ -307,10 +311,10 @@ function clientOnMessage(msg) {
       if (!S || S.phase !== msg.S.phase || S.cur !== msg.S.cur) cart = [];
       S = msg.S;
       if (selTile != null && !(S.players[NET.seat]?.tiles || []).includes(selTile)) selTile = null;
-      updateMediaTargets(); render(); turnDing(); break;
+      updateMediaTargets(); render(); turnDing(); maybeReport(); break;
     case 'lobby': NET.seat = msg.seat; NET.code = msg.code; NET.lobby = msg.lobby; NET.opts = msg.opts || {}; NET.screens = msg.screens || 0; S = null; updateMediaTargets(); render(); break;
     case 'error': toast(msg.error);
-      if (msg.fatal) { leaveOnline(); NET.msg = msg.error; ui = 'setup'; setupTab = 'online'; render(); }
+      if (msg.fatal) { leaveOnline(); NET.msg = msg.error; ui = 'online'; render(); }
       break;
   }
 }
@@ -330,7 +334,7 @@ function leaveOnline(quiet) {
   const saved = loadJSON(KEY);
   S = saved && saved.v === 1 && saved.phase !== 'over' ? saved : null;
   selTile = null; cart = []; disp = null; peek = null;
-  ui = S ? null : 'setup';
+  ui = 'menu';
   pump();
 }
 function setURL(params) {
@@ -389,12 +393,12 @@ function renderScreens() {
   const want = new Map([...NET.media.remote].filter(([id, st]) => st.getVideoTracks().length && !hiddenScreens.has(id + ':' + st.id)));
   for (const el of [...box.children]) {
     const v = el.querySelector('video');
-    if (!want.has(el.dataset.peer) || v.srcObject !== want.get(el.dataset.peer)) el.remove(); else { want.delete(el.dataset.peer); el.querySelector('b').textContent = `🖥️ ${nameOfPeer(el.dataset.peer)}'s screen`; }
+    if (!want.has(el.dataset.peer) || v.srcObject !== want.get(el.dataset.peer)) el.remove(); else { want.delete(el.dataset.peer); el.querySelector('b').textContent = `🖥️ ${nameOfPeer(el.dataset.peer)}'s screen ${el.classList.contains('min') ? '▸' : '▾'}`; }
   }
   for (const [id, stream] of want) {
-    const el = document.createElement('div'); el.className = 'shot'; el.dataset.peer = id; el.dataset.stream = stream.id;
-    el.innerHTML = `<div class="shotbar"><b></b><button data-a="bigScreen" aria-label="Bigger">⤢</button><button data-a="hideScreen" aria-label="Close">✖</button></div><video autoplay playsinline muted></video>`;
-    el.querySelector('b').textContent = `🖥️ ${nameOfPeer(id)}'s screen`;
+    const el = document.createElement('div'); el.className = 'shot' + (innerWidth <= 900 ? ' min' : ''); el.dataset.peer = id; el.dataset.stream = stream.id;
+    el.innerHTML = `<div class="shotbar"><b data-a="minScreen"></b><button data-a="bigScreen" aria-label="Bigger">⤢</button><button data-a="hideScreen" aria-label="Close">✖</button></div><video autoplay playsinline muted></video>`;
+    el.querySelector('b').textContent = `🖥️ ${nameOfPeer(id)}'s screen ${el.classList.contains('min') ? '▸' : '▾'}`;
     const v = el.querySelector('video'); v.srcObject = stream; v.play().catch(() => {});
     box.append(el);
   }
@@ -417,6 +421,122 @@ function turnDing() {
     } catch (e) { /* no sound */ }
     if (navigator.userActivation?.hasBeenActive) navigator.vibrate?.(80);
   }
+}
+
+/* ───────── stats (family accounts in Supabase) ───────── */
+// When a game ends, a signed-in player's device sends the result once. If it can't
+// (offline, or stats not set up yet), it keeps it and tries again later.
+let lastReport = '';
+function maybeReport() {
+  if (!S || S.phase !== 'over' || !S.id || !account.user || !sb) return;
+  const me = mySeat(); if (me == null) return;
+  if (NET.mode === 'offline' && !S.players[me].userId) { S.players[me].userId = account.user.id; save(); }
+  if (S.players[me].userId !== account.user.id) return;
+  const done = loadJSON(DONE_KEY) || [];
+  if (done.includes(S.id)) { lastReport = lastReport || 'sent'; return; }
+  const g = {
+    id: S.id, mode: online() ? 'online' : 'offline', turns: S.turn, sharesShown: !!S.opts?.show, startedAt: S.startedAt,
+    players: S.players.map((p) => ({ userId: p.userId || null, name: p.name.replace(' 🤖', ''), isBot: !!p.ai, cash: p.cash,
+      bonuses: p.stats?.bonuses || 0, founded: p.stats?.founded || 0, mergers: p.stats?.mergers || 0 })),
+  };
+  try { localStorage.setItem(DONE_KEY, JSON.stringify([...done, S.id].slice(-50))); } catch (e) { /* */ }
+  sendReport(g);
+}
+async function rpc(fn, args) {
+  if (!sb) throw new Error('Stats need the family games account system, which didn’t load. Check your internet.');
+  const { data, error } = await sb.rpc(fn, args);
+  if (error) throw error;
+  return data;
+}
+function statsError(e) {
+  const m = e?.message || String(e);
+  if (/could not find the function|does not exist|PGRST202|schema cache/i.test(m)) return 'Stats aren’t switched on yet. (One-time setup: run tile-tycoon/supabase/tiletycoon.sql in the family Supabase project.)';
+  if (/failed to fetch|network|load failed/i.test(m)) return 'Could not reach the stats server. Check your internet.';
+  return m;
+}
+async function sendReport(g) {
+  lastReport = 'sending'; render();
+  try { await rpc('tiletycoon_report_game', { g }); lastReport = 'sent'; }
+  catch (e) {
+    const msg = statsError(e);
+    // Keep it for later unless the server said the game itself is wrong.
+    if (!/only report games|Bad game|Need 2|Unknown player|Nobody/i.test(msg)) {
+      const pend = (loadJSON(PENDING_KEY) || []).filter((x) => x.id !== g.id);
+      try { localStorage.setItem(PENDING_KEY, JSON.stringify([...pend, g].slice(-20))); } catch (x) { /* */ }
+    }
+    lastReport = 'later';
+  }
+  render();
+}
+async function flushPending() {
+  if (!account.user || !sb) return;
+  const pend = loadJSON(PENDING_KEY) || [];
+  if (!pend.length) return;
+  const keep = [];
+  for (const g of pend) {
+    if (!g.players.some((p) => p.userId === account.user.id)) { keep.push(g); continue; }
+    try { await rpc('tiletycoon_report_game', { g }); } catch (e) { if (!/only report games|Bad game|Unknown player/i.test(e?.message || '')) keep.push(g); }
+  }
+  try { localStorage.setItem(PENDING_KEY, JSON.stringify(keep)); } catch (e) { /* */ }
+}
+function reportNote() {
+  if (!account.user) return account.enabled ? '<p class="soft" style="font-size:14px">🔑 Sign in from the menu to keep stats for your games.</p>' : '';
+  if (mySeat() == null || S.players[mySeat()].userId !== account.user.id) return '';
+  return { sending: '<p class="soft" style="font-size:14px">📊 Saving to your stats…</p>', sent: '<p class="soft" style="font-size:14px">📊 Saved to your stats!</p>', later: '<p class="soft" style="font-size:14px">📊 Couldn’t save to your stats right now. It will try again later.</p>' }[lastReport] || '';
+}
+
+async function openStats(userId) {
+  ui = 'stats'; statsView = { loading: true }; render();
+  await flushPending();
+  try {
+    const [d, lb] = await Promise.all([userId ? rpc('tiletycoon_stats', { p: userId }) : null, rpc('tiletycoon_leaderboard')]);
+    statsView = { d, lb: lb || [] };
+  } catch (e) { statsView = { err: statsError(e) }; }
+  if (ui === 'stats') render();
+}
+const pct = (x) => (x == null ? '—' : `${x}%`);
+const placeTxt = (n) => ['🥇', '🥈', '🥉'][n - 1] || `#${n}`;
+const day = (t) => (t ? new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '');
+function statsHTML() {
+  const v = statsView || {};
+  let h = '<h2>📊 Stats</h2>';
+  if (v.loading) return h + '<p class="soft">Loading…</p><div class="row"><button class="btn gray" data-a="go" data-v="menu">↩️ Back</button></div>';
+  if (v.err) return h + `<p class="note">${esc(v.err)}</p><div class="row"><button class="btn gray" data-a="go" data-v="menu">↩️ Back</button></div>`;
+  const d = v.d;
+  if (d) {
+    const s = d.summary, mine = account.user?.id === d.user.id;
+    h += `<h3>${esc(d.user.name)}${mine ? ' (you)' : ''}</h3>`;
+    if (!s.games) h += '<p class="soft">No finished games yet. A game counts when it ends and someone wins.</p>';
+    else {
+      h += `<div class="statgrid">
+        <div class="stat"><b>${s.wins} / ${s.games}</b><span>🏆 games won (${pct(s.winPct)})</span></div>
+        <div class="stat"><b>${s.avgPlace ?? '—'}</b><span>🎖️ average place</span></div>
+        <div class="stat"><b>${money(s.bestCash || 0)}</b><span>💰 best finish</span></div>
+        <div class="stat"><b>${money(s.avgCash || 0)}</b><span>💵 average finish</span></div>
+        <div class="stat"><b>${money(s.bonuses || 0)}</b><span>🎁 bonuses earned</span></div>
+        <div class="stat"><b>${s.founded}</b><span>🎉 companies started</span></div>
+        <div class="stat"><b>${s.mergers}</b><span>🤝 mergers made</span></div>
+        <div class="stat"><b>${s.peopleWins} / ${s.peopleGames}</b><span>👥 wins with real people</span></div>
+      </div>`;
+      if (d.timeline.length > 1) {
+        let w = 0;
+        const pts = d.timeline.map((t, i) => { w += t.w; return Math.round((100 * w) / (i + 1)); });
+        h += '<h4>Win % over time</h4><div class="spark">' + pts.map((p, i) => `<span style="height:${Math.max(4, p)}%" class="${d.timeline[i].w ? 'w' : 'l'}"></span>`).join('') + '</div>';
+      }
+      if (d.opponents.length) {
+        h += '<h4>Against each person</h4><table class="stable"><tr><th>Player</th><th>Games</th><th>You finished ahead</th><th>Behind</th></tr>'
+          + d.opponents.map((o) => `<tr><td><button class="link" data-a="statsOf" data-v="${o.user_id}">${esc(o.name)}</button></td><td>${o.games}</td><td>${o.ahead}</td><td>${o.behind}</td></tr>`).join('') + '</table>';
+      }
+      if (d.recent.length) {
+        h += '<h4>Recent games</h4><table class="stable"><tr><th>Date</th><th>Place</th><th>Money</th><th>Table</th></tr>'
+          + d.recent.map((r) => `<tr><td>${day(r.ended_at)} ${r.mode === 'online' ? '🌐' : '📴'}</td><td>${placeTxt(r.place)}</td><td>${money(r.cash)}</td><td class="tbl">${r.table.map((p) => `${p.bot ? '🤖' : '🙂'} ${esc(p.name)}`).join(', ')}</td></tr>`).join('') + '</table>';
+      }
+    }
+  } else if (account.enabled) h += '<p class="soft">🔑 Sign in from the menu to get your own stats.</p>';
+  h += '<h4>Everyone</h4><table class="stable"><tr><th>Player</th><th>Wins</th><th>Win %</th><th>Best finish</th></tr>'
+    + (v.lb.map((p) => `<tr><td><button class="link" data-a="statsOf" data-v="${p.id}">${esc(p.name)}</button></td><td>${p.wins} / ${p.games}</td><td>${pct(p.winPct)}</td><td>${money(p.bestCash || 0)}</td></tr>`).join('') || '<tr><td colspan="4" class="soft">Nobody has finished a game yet.</td></tr>') + '</table>';
+  h += `<div class="row">${d && account.user && d.user.id !== account.user.id ? '<button class="btn gray" data-a="stats">🙂 My stats</button>' : ''}<button class="btn gray" data-a="go" data-v="menu">↩️ Back</button></div>`;
+  return h;
 }
 
 /* ───────── drawing ───────── */
@@ -547,9 +667,12 @@ function renderModal() {
   let m = '';
   $('peekBar').classList.remove('show');
   if (NET.lost) m = `<h2>📡 Lost the connection</h2><p>The host's game isn't answering. They may have closed or reloaded the page.</p><p class="soft">${retries < 40 ? '🔁 Trying to reconnect by itself…' : 'Tap Reconnect when they’re back.'} ${isScreen() ? '' : 'Your seat is saved.'}</p><div class="row"><button class="btn gray" data-a="leave">🚪 Leave</button><button class="btn go" data-a="reconnect">🔁 Reconnect</button></div>`;
-  else if (ui === 'setup' || (!S && !NET.lobby)) m = setupHTML();
   else if (ui === 'help') m = helpHTML();
-  else if (ui === 'confirmNew') m = `<h2>Start a new game?</h2><p>This game will be thrown away.</p><div class="row"><button class="btn gray" data-a="close">↩️ Keep playing</button><button class="btn warn" data-a="setup">🔄 New game</button></div>`;
+  else if (ui === 'stats') m = statsHTML();
+  else if (ui === 'offline') m = offlineHTML();
+  else if (ui === 'online') m = onlineHTML();
+  else if (ui === 'menu' || (!S && !NET.lobby)) m = menuHTML();
+  else if (ui === 'confirmNew') m = `<h2>Start a new game?</h2><p>Your game in progress will be thrown away.</p><div class="row"><button class="btn gray" data-a="go" data-v="offline">↩️ No</button><button class="btn warn" data-a="startNow">🔄 New game</button></div>`;
   else if (ui === 'confirmLeave') m = `<h2>🚪 Leave the online game?</h2><p>${NET.mode === 'host' ? 'You are the host: the game ends for everyone.' : isScreen() ? 'This device stops showing the board.' : 'A computer will play for you. You can come back with the same code.'}</p><div class="row"><button class="btn gray" data-a="close">↩️ Stay</button><button class="btn warn" data-a="leave">🚪 Leave</button></div>`;
   else if (ui === 'confirmEnd') m = `<h2>🏁 End the game?</h2><p>Everyone gets their bonuses and sells all their shares. The richest player wins!</p><div class="row"><button class="btn gray" data-a="close">↩️ Not yet</button><button class="btn warn" data-a="endNow">🏁 End it</button></div>`;
   else if (!S && NET.lobby) m = lobbyHTML();
@@ -562,6 +685,7 @@ function renderModal() {
     }
   }
   $('modal').innerHTML = m;
+  $('modal').classList.toggle('wide', ui === 'stats');
   $('overlay').classList.toggle('show', !!m);
 }
 
@@ -614,22 +738,43 @@ function overHTML() {
   const top = ranked[0].p.cash;
   const bon = S.final.chains.map((c) => c.bonuses.map((b) => `${CHAINS[c.ch].emoji} ${esc(S.players[b.k].name)} +${money(b.amt)}`).join(' · ')).filter(Boolean).join('<br>');
   const again = NET.mode === 'client' ? `<p class="soft">⏳ The host can start another game.</p><div class="row"><button class="btn gray" data-a="close">👀 See board</button><button class="btn gray" data-a="askLeave">🚪 Leave</button></div>`
-    : `<div class="row"><button class="btn gray" data-a="close">👀 See board</button><button class="btn go" data-a="${NET.mode === 'host' ? 'lobbyAgain' : 'setup'}">🔄 Play again</button>${NET.mode === 'host' ? '<button class="btn gray" data-a="askLeave">🚪 Leave</button>' : '<a class="btn gray" href="../" style="display:grid;place-items:center;text-decoration:none;color:#fff;border-radius:14px">🏠 Home</a>'}</div>`;
+    : `<div class="row"><button class="btn gray" data-a="close">👀 See board</button><button class="btn go" ${NET.mode === 'host' ? 'data-a="lobbyAgain"' : 'data-a="go" data-v="offline"'}>🔄 Play again</button>${NET.mode === 'host' ? '<button class="btn gray" data-a="askLeave">🚪 Leave</button>' : '<button class="btn gray" data-a="go" data-v="menu">☰ Menu</button>'}</div>`;
   return `<h2>🏆 ${ranked.filter((r) => r.p.cash === top).map((r) => esc(r.p.name)).join(' & ')} win${ranked[1] && ranked[1].p.cash === top ? '' : 's'}!</h2>
     <p class="soft">${esc(S.final.why)} Final bonuses were paid and all shares were sold.</p>
     ${ranked.map((r, i) => `<div class="rank ${r.p.cash === top ? 'win' : ''}"><span>${['🥇', '🥈', '🥉'][i] || '🎖️'} ${pIcon(r.p)} ${esc(r.p.name)}</span><b>${money(r.p.cash)}</b></div>`).join('')}
-    ${bon ? `<p style="font-size:14px" class="soft">Final bonuses:<br>${bon}</p>` : ''}${again}`;
+    ${bon ? `<p style="font-size:14px" class="soft">Final bonuses:<br>${bon}</p>` : ''}${reportNote()}${again}`;
 }
 
-function tabsHTML() {
-  return `<div class="tabs"><button class="${setupTab === 'offline' ? 'on' : ''}" data-a="tab" data-v="offline">📴 Offline</button><button class="${setupTab === 'online' ? 'on' : ''}" data-a="tab" data-v="online">🌐 Online</button></div>`;
-}
 const showToggle = (on, act) => `<button class="btn ${on ? '' : 'gray'} small" data-a="${act}">${on ? '👀 Everyone’s shares are shown' : '🙈 Share counts are secret'}</button>`;
-function setupHTML() {
-  const back = S && S.phase !== 'over' ? '<button class="btn gray" data-a="close">↩️ Back</button>' : '';
-  if (setupTab === 'online') return `<div class="setup">${tabsHTML()}<h2>🌐 Play online</h2>
-    <p>Everyone plays on their own device, and you can talk with 🎤.</p>
+const inProgress = () => NET.mode === 'offline' && S && S.phase !== 'over';
+// The main screen: pick a way to play, see stats, sign in.
+function menuHTML() {
+  return `<div class="setup menu"><h2 class="title">🏢 Tile Tycoon</h2><p class="soft">Build companies, buy shares, get rich in mergers!</p>
     ${accountHTML()}
+    ${inProgress() ? `<button class="big go" data-a="continue">▶️ Continue your game<small>vs ${S.players.filter((p) => p.ai).length} computer${S.players.filter((p) => p.ai).length > 1 ? 's' : ''} · turn ${S.turn}</small></button>` : ''}
+    <div class="menugrid">
+      <button class="big" data-a="go" data-v="offline">📴 Play offline<small>You against the computer</small></button>
+      <button class="big" data-a="go" data-v="online">🌐 Play online<small>Each person on their own device</small></button>
+      <button class="big" data-a="stats">📊 Stats<small>${account.user ? 'Your record and everyone’s' : 'Everyone’s record'}</small></button>
+      <button class="big" data-a="help">❓ How to play<small>The rules, quickly</small></button>
+    </div>
+    <div class="row"><a class="btn gray small" href="../" style="display:grid;place-items:center;text-decoration:none;color:#fff">🏠 All games</a></div></div>`;
+}
+function offlineHTML() {
+  return `<div class="setup"><h2>📴 Play offline</h2><p>You against the computer players.</p>
+    <div class="prow"><span class="lab2">Your name</span><input data-f="soloName" value="${esc(solo.name || myName())}" maxlength="14" placeholder="Name"></div>
+    <div class="step"><span class="lab">🤖 Computers</span><button data-a="bots" data-v="-1">−</button><span class="v">${solo.bots}</span><button data-a="bots" data-v="1">+</button></div>
+    <div style="font-size:30px;margin:-4px 0 6px">🙂 ${'🤖'.repeat(solo.bots)}</div>
+    <div class="row" style="margin-top:0">${showToggle(solo.show, 'soloShow')}</div>
+    ${account.user ? `<p class="soft" style="font-size:15px">📊 This game will count in ${esc(account.user.name)}’s stats.</p>` : ''}
+    <div class="row"><button class="btn gray" data-a="go" data-v="menu">↩️ Back</button>
+      <button class="btn go" data-a="start">▶️ ${inProgress() ? 'Start a new game' : 'Start!'}</button></div></div>`;
+}
+function onlineHTML() {
+  return `<div class="setup"><h2>🌐 Play online</h2>
+    <p>Everyone plays on their own device, and you can talk with 🎤.</p>
+    ${account.user ? `<div class="acct">🙂 Playing as <b>${esc(account.user.name)}</b> · 📊 games count in your stats</div>`
+      : `<div class="prow"><span class="lab2">Your name</span><input data-f="name" value="${esc(form.name)}" maxlength="16" placeholder="Name"></div>`}
     <div class="row"><button class="btn go" data-a="host" ${NET.busy ? 'disabled' : ''}>🏠 Start a room</button></div>
     <p style="margin-top:18px">…or join someone's room:</p>
     <div class="prow"><input data-f="code" value="${esc(form.code)}" placeholder="Room code" maxlength="5" autocapitalize="characters" autocomplete="off" style="text-transform:uppercase;text-align:center;letter-spacing:4px;font-weight:800">
@@ -637,22 +782,15 @@ function setupHTML() {
     <div class="row" style="margin-top:4px"><button class="btn gray small" data-a="joinBoard" ${NET.busy ? 'disabled' : ''}>📺 Join as the board screen</button></div>
     <p class="soft" style="font-size:14px">📺 Board screen: put a TV or a spare iPad in the middle to show the whole board, while everyone plays from their own device.</p>
     ${NET.msg ? `<p class="note">${esc(NET.msg)}</p>` : ''}
-    <div class="row">${back}<button class="btn gray" data-a="help">❓ How to play</button></div></div>`;
-  return `<div class="setup">${tabsHTML()}<h2>📴 Play offline</h2><p>You against the computer players.</p>
-    <div class="prow"><span class="lab2">Your name</span><input data-f="soloName" value="${esc(solo.name || myName())}" maxlength="14" placeholder="Name"></div>
-    <div class="step"><span class="lab">🤖 Computers</span><button data-a="bots" data-v="-1">−</button><span class="v">${solo.bots}</span><button data-a="bots" data-v="1">+</button></div>
-    <div style="font-size:30px;margin:-4px 0 6px">🙂 ${'🤖'.repeat(solo.bots)}</div>
-    <div class="row" style="margin-top:0">${showToggle(solo.show, 'soloShow')}</div>
-    <div class="row">${back}<button class="btn gray" data-a="help">❓ How to play</button>
-      <button class="btn go" data-a="start">▶️ Start!</button></div></div>`;
+    <div class="row"><button class="btn gray" data-a="go" data-v="menu">↩️ Back</button></div></div>`;
 }
 function accountHTML() {
-  if (account.user) return `<div class="acct">🙂 Playing as <b>${esc(account.user.name)}</b> <button class="btn gray small" data-a="signOut">Sign out</button></div>`;
-  const nameRow = `<div class="prow"><span class="lab2">Your name</span><input data-f="name" value="${esc(form.name)}" maxlength="16" placeholder="Name"></div>`;
-  if (!account.enabled) return nameRow;
-  if (!form.showSignIn) return nameRow + '<p style="font-size:15px" class="soft">Have a Pinochle account? <button class="link" data-a="showSignIn">🔑 Sign in with it</button></p>';
+  if (!account.enabled) return '';
+  if (account.user) return `<div class="acct">🙂 Signed in as <b>${esc(account.user.name)}</b> <button class="btn gray small" data-a="signOut">Sign out</button></div>`;
+  if (!form.showSignIn) return `<div class="acct"><button class="btn small" data-a="showSignIn">🔑 Sign in to keep your stats</button><div class="soft" style="font-size:14px;margin-top:4px">Same name and PIN as Pinochle.</div></div>`;
   return `<div class="acct"><p style="margin:0 0 6px">🔑 Sign in with your family games account (the same one as Pinochle)</p>
     <div class="prow"><input data-f="signName" value="${esc(form.signName)}" maxlength="20" placeholder="Name"><input data-f="pin" type="password" inputmode="numeric" value="${esc(form.pin)}" placeholder="PIN"></div>
+    ${NET.msg ? `<p class="note">${esc(NET.msg)}</p>` : ''}
     <div class="row" style="margin-top:6px"><button class="btn gray small" data-a="hideSignIn">Cancel</button><button class="btn small" data-a="signIn" data-v="0">Sign in</button><button class="btn gray small" data-a="signIn" data-v="1">New account</button></div></div>`;
 }
 function lobbyHTML() {
@@ -687,7 +825,7 @@ function helpHTML() {
   <li>🌐 <b>Online:</b> one person taps <b>Start a room</b> and shares the code. Everyone else taps <b>Join</b> on their own device. 🔇 turns your mic on, and 🖥️ shares your screen (on a computer). 📋 hides the board on your device so you just see your tiles and shares.</li>
   <li>📺 <b>Board screen:</b> a TV or spare iPad can join as the board screen to show the whole game in the middle of the table. The host's device can be the board too.</li>
   <li>💡 <b>Tip:</b> try to own the most shares of small companies that are about to be swallowed.</li>
-  </ul><div class="row"><button class="btn go" data-a="${S || NET.lobby ? 'close' : 'setup'}">👍 Got it</button></div></div>`;
+  </ul><div class="row"><button class="btn go" data-a="close">👍 Got it</button></div></div>`;
 }
 
 /* ───────── input ───────── */
@@ -716,17 +854,20 @@ async function act(a, v) {
       render(); return;
     }
     case 'dspDone': { const x = disp; disp = null; doAction({ t: 'dispose', sell: x.sell, trade: x.trade }); return; }
-    case 'help': ui = 'help'; render(); return;
-    case 'close': ui = null; render(); return;
-    case 'setup': if (online()) { ui = 'confirmLeave'; render(); return; } ui = 'setup'; NET.msg = ''; render(); return;
-    case 'tab': setupTab = v; NET.msg = ''; render(); return;
+    case 'help': uiBack = ui; ui = 'help'; render(); return;
+    case 'close': ui = ui === 'help' && ['menu', 'offline', 'online'].includes(uiBack) ? uiBack : (!S && !NET.lobby ? 'menu' : null); render(); return;
+    case 'go': if (v !== 'menu' && online()) { ui = 'confirmLeave'; render(); return; } ui = v; NET.msg = ''; render(); return;
+    case 'continue': ui = null; render(); return;
+    case 'stats': openStats(account.user?.id || null); return;
+    case 'statsOf': openStats(v); return;
     case 'bots': solo.bots = Math.max(1, Math.min(MAX_PLAYERS - 1, solo.bots + n)); render(); return;
     case 'soloShow': solo.show = !solo.show; render(); return;
-    case 'start': {
+    case 'start': if (inProgress()) { ui = 'confirmNew'; render(); return; } return act('startNow');
+    case 'startNow': {
       solo.name = (solo.name || myName() || 'Player').trim().slice(0, 14) || 'Player';
       localStorage.setItem(SETUP_KEY, JSON.stringify(solo));
       const cfg = [{ name: solo.name, ai: false }, ...BOT_NAMES.slice(0, solo.bots).map((b) => ({ name: b, ai: true }))];
-      S = TT.newGame(cfg); S.opts = { show: solo.show };
+      S = TT.newGame(cfg); S.opts = { show: solo.show }; S.players[0].userId = account.user?.id || null;
       ui = null; selTile = null; cart = []; disp = null; peek = null; pump(); return;
     }
     // online
@@ -752,13 +893,14 @@ async function act(a, v) {
     case 'lobbyRm': if (NET.lobby[n]?.ai) { NET.lobby.splice(n, 1); shiftConns(n + 1, -1); if (NET.seat < WATCH && NET.seat > n) NET.seat--; } pump(); return;
     case 'startOnline': startOnline(); return;
     case 'lobbyAgain': backToLobby(); return;
+    case 'minScreen': { const el = lastTap?.closest('.shot'); el?.classList.toggle('min'); renderScreens(); if (el && !el.classList.contains('min')) el.querySelector('video').play().catch(() => {}); return; }
     case 'bigScreen': { const el = lastTap?.closest('.shot'); el?.classList.toggle('big'); return; }
     case 'hideScreen': { const el = lastTap?.closest('.shot'); if (el) { hiddenScreens.add(el.dataset.peer + ':' + el.dataset.stream); el.remove(); } return; }
     case 'showSignIn': form.showSignIn = true; form.signName = form.signName || form.name; render(); return;
     case 'hideSignIn': form.showSignIn = false; render(); return;
     case 'signIn':
       NET.msg = n ? 'Making your account…' : 'Signing in…'; render();
-      try { await signIn(form.signName, form.pin, !!n); form.pin = ''; form.showSignIn = false; NET.msg = `Hi ${account.user?.name}! 👋`; }
+      try { await signIn(form.signName, form.pin, !!n); form.pin = ''; form.showSignIn = false; NET.msg = ''; toast(`Hi ${account.user?.name}! 👋`); flushPending(); }
       catch (e) { NET.msg = e.message || String(e); }
       render(); return;
     case 'signOut': try { await signOut(); } catch (e) { /* */ } NET.msg = ''; render(); return;
@@ -777,7 +919,7 @@ document.addEventListener('input', (e) => {
   else if (f) form[f] = f === 'code' ? e.target.value.toUpperCase() : e.target.value;
 });
 $('helpBtn').onclick = () => act('help');
-$('newBtn').onclick = () => { ui = online() ? 'confirmLeave' : S && S.phase !== 'over' ? 'confirmNew' : 'setup'; render(); };
+$('newBtn').onclick = () => { ui = online() ? 'confirmLeave' : 'menu'; NET.msg = ''; render(); };
 $('speedBtn').onclick = () => { fast = !fast; localStorage.setItem(FAST_KEY, fast ? '1' : '0'); render(); };
 $('micBtn').onclick = () => toggleMic();
 $('shareBtn').onclick = () => toggleScreen();
@@ -799,9 +941,9 @@ const savedOnline = loadJSON(ONLINE_KEY), saved = loadJSON(KEY);
 if (q.get('host') && savedOnline && savedOnline.online?.code === q.get('host') && savedOnline.phase !== 'over') {
   hostGame(savedOnline);
 } else if (q.get('board')) {
-  setupTab = 'online'; form.code = q.get('board').toUpperCase(); joinGame(form.code, true);
+  ui = 'online'; form.code = q.get('board').toUpperCase(); joinGame(form.code, true);
 } else if (q.get('join')) {
-  setupTab = 'online'; ui = 'setup'; form.code = q.get('join').toUpperCase();
+  ui = 'online'; form.code = q.get('join').toUpperCase();
   if (myName()) joinGame(form.code); else { NET.msg = 'Type your name, then tap Join.'; render(); }
 } else {
   // Older saved games could have several people on one device; this device now plays the first one.
@@ -809,7 +951,10 @@ if (q.get('host') && savedOnline && savedOnline.online?.code === q.get('host') &
     S = saved;
     const me = S.players.findIndex((p) => !p.ai);
     S.players.forEach((p, k) => { if (k !== me && !p.ai) { p.ai = true; p.name += ' 🤖'; } });
-  } else ui = 'setup';
+  }
+  ui = 'menu';
   pump();
 }
+// Check the sign-in is still good, then send any game results that couldn't be sent before.
+verify().then(() => { render(); flushPending(); }).catch(() => {});
 window.__tt = { get S() { return S; }, set S(v) { S = v; }, pump, NET };

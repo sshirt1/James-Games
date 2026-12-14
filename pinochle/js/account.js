@@ -12,6 +12,9 @@ const sb = configured ? window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY,
   auth: { persistSession: true, autoRefreshToken: true, storageKey: 'pinochle-auth' },
 }) : null;
 
+// Tile Tycoon reuses this same client for its stats, so both games share one sign-in.
+export { sb as supabaseClient };
+
 export const account = {
   user: null, // { id, name }
   load() { try { this.user = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch { /* */ } },
