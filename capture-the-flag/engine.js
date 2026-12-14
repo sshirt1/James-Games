@@ -83,6 +83,10 @@
       })),
       reserves: Array.from({ length: n }, () => []),
       flagWait: Array(n).fill(0), // turns taken while a captured flag must still be put down
+      // For the stats page: knock-outs, pieces lost, flags captured and pieces dropped by each seat.
+      stats: Array.from({ length: n }, () => ({ ko: 0, lost: 0, flags: 0, drops: 0 })),
+      id: Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10),
+      startedAt: Date.now(),
     };
     st.seats.forEach((s) => { s.ready = false; });
     return st;
@@ -226,6 +230,7 @@
       const k = res.findIndex((p) => p.id === a.pid);
       const [p] = res.splice(k, 1);
       B.cells[a.to] = { id: p.id, r: p.r, o: seat, seen: false, mv: false, dp: true }; // a surprise, like the pieces you set up
+      if (st.stats) st.stats[seat].drops++;
       flagDown = p.r === 'F';
       B.last = { drop: true, to: a.to, seat };
       B.rep[side] = null;
@@ -253,6 +258,11 @@
         else if (res === 'lose') { bt.give = [giveAway(st, p, q.o)]; }
         else { B.cells[a.to] = null; bt.give = [giveAway(st, q, p.o), giveAway(st, p, q.o)]; }
         B.battle = bt;
+        if (st.stats) {
+          const T = st.stats, ao = p.o, dO = q.o;
+          if (res !== 'lose') { T[ao].ko++; T[dO].lost++; if (q.r === 'F') T[ao].flags++; }
+          if (res !== 'win') { T[dO].ko++; T[ao].lost++; }
+        }
         addEvent(st, { k: 'battle', b, seat, a: bt.a, d: bt.d, res, give: bt.give });
         if (q.r === 'F' && st.mode === 'duel') {
           finish(st, teamOf(st, seat), 'flag');
