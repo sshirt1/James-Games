@@ -12,6 +12,9 @@ This repo is **James Games**, a family website of small kids' games (ages roughl
 7. **Offline support (optional):** a big game can ship its own `sw.js` scoped to its folder (see `dominoes/sw.js`). All games share one cache storage, so name caches with a unique prefix and only delete caches with that prefix. Small single-file games can instead be added to `FILES` in the root `sw.js`.
 8. **Save keys:** prefix `localStorage` / IndexedDB names with the game's name (for example `dominoRally.v1`), since every game shares one origin.
 
+## Shared code between games
+- **Family accounts and online play:** `tile-tycoon/` loads PeerJS, the Supabase client, `media.js` (voice) and `account.js` (name + PIN sign-in) from `pinochle/`, so one account works in both games. Keep those files where they are; if you change them, check that Tile Tycoon still works.
+
 ## Kid-friendly basics
 - Large touch targets (at least 44 px, ideally 64 px or more), emoji plus a single-word label, as little reading as possible.
 - No way to lose progress by accident: confirm destructive actions, autosave.

@@ -10,7 +10,7 @@ A collection of small touch games for kids, made for iPad (Safari) and working i
 | Game | Section | Folder | What it is |
 |---|---|---|---|
 | 🂭 Clabyosh Pinochle | Card & board | [`pinochle/`](pinochle/) | Four-handed partnership pinochle the family way: solo against computer players or online with friends (camera/mic, spectators), a practice hand, bid suggestions, two-game matches and player stats. Details: [`pinochle/README.md`](pinochle/README.md) |
-| 🏢 Tile Tycoon | Card & board | [`tile-tycoon/`](tile-tycoon/) | Board game for 2–6: place tiles to start and grow companies, buy shares, and earn bonuses when a big company swallows a small one. Play against computers or pass-and-play with people. |
+| 🏢 Tile Tycoon | Card & board | [`tile-tycoon/`](tile-tycoon/) | Board game for 2–6: place tiles to start and grow companies, buy shares, and earn bonuses when a big company swallows a small one. Play against computers, pass-and-play, or online with a room code (each person on their own device, with voice chat). Online play and sign-in reuse Pinochle's code in `pinochle/`, so the same family accounts work in both games. |
 | 🁢 Domino Rally | Kids | [`dominoes/`](dominoes/) | 3D domino building: build runs, tricks and towers, then knock them down and replay. Design: [`dominoes/DESIGN.md`](dominoes/DESIGN.md) |
 | 🔋 Charge Rush | Kids | [`charge-rush/`](charge-rush/) | Drag gadgets onto charging pads before their batteries run out. |
 

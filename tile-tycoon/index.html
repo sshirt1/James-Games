@@ -7,7 +7,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#14213d">
 <title>Tile Tycoon</title>
-<meta name="claude:search" content="Tile Tycoon is a turn-based board game of building companies and trading shares, for 2 to 6 players on iPad or the web, against computer players or pass-and-play with people. Players place lettered tiles (1A to 12I) on a 12 by 9 grid; tiles next to each other start one of seven companies (Rocket, Pizza, Dragon, Wave, Circus, Diamond, Crown), grow them, and merge a smaller company into a bigger one. Players buy up to three shares a turn; when a company is swallowed its biggest and second-biggest shareholders earn bonuses and everyone sells, trades two-for-one, or keeps their shares. The richest player at the end wins. Autosaves.">
+<meta name="claude:search" content="Tile Tycoon is a turn-based board game of building companies and trading shares, for 2 to 6 players on iPad or the web, against computer players or pass-and-play with people. Play solo against computers, pass-and-play, or online with each person on their own device (room codes, family accounts shared with Pinochle, and voice chat over the microphone). Players place lettered tiles (1A to 12I) on a 12 by 9 grid; tiles next to each other start one of seven companies (Rocket, Pizza, Dragon, Wave, Circus, Diamond, Crown), grow them, and merge a smaller company into a bigger one. Players buy up to three shares a turn; when a company is swallowed its biggest and second-biggest shareholders earn bonuses and everyone sells, trades two-for-one, or keeps their shares. The richest player at the end wins. Autosaves.">
 <link rel="icon" href="../icon-512.png">
 <link rel="apple-touch-icon" href="../icon-512.png">
 <style>
@@ -92,7 +92,25 @@ tr.off td{opacity:.45}
 .help li{margin:6px 0}
 .rank{display:flex;justify-content:space-between;font-size:22px;padding:8px 12px;border-radius:12px;margin:4px 0;background:rgba(255,255,255,.07)}
 .rank.win{background:#ffe066;color:#14213d;font-weight:800}
+#roomTag{font-weight:800;color:#8ce99a;white-space:nowrap}
+#micBtn.on{background:#2bb673}
+#toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,40px);background:#ffe066;color:#14213d;font-weight:700;padding:12px 18px;border-radius:14px;opacity:0;transition:.25s;z-index:20;pointer-events:none;max-width:90vw;text-align:center}
+#toast.show{opacity:1;transform:translate(-50%,0)}
+.tabs{display:flex;gap:6px;background:rgba(0,0,0,.25);border-radius:16px;padding:5px;margin-bottom:10px}
+.tabs button{flex:1;min-height:52px;font-size:18px;font-weight:800;background:transparent;color:var(--muted)}
+.tabs button.on{background:#4c6ef5;color:#fff}
+.code{font-size:56px;font-weight:900;letter-spacing:10px;color:#ffe066;margin:4px 0}
+.btn.small{min-height:48px;font-size:17px;padding:0 14px}
+.acct{background:rgba(255,255,255,.07);border-radius:14px;padding:10px;margin:8px 0}
+.lab2{min-width:100px;text-align:left;font-weight:700}
+.note{color:#ffe066;font-weight:700}
+.link{background:none;color:#91a7ff;text-decoration:underline;padding:4px;font-size:15px}
+.you{font-size:12px;background:#4c6ef5;border-radius:6px;padding:1px 5px;vertical-align:2px}
+.away{font-size:12px;background:#5c6b91;border-radius:6px;padding:1px 5px;vertical-align:2px}
+.lob{background:rgba(255,255,255,.07);border-radius:12px;padding:6px 10px;text-align:left}
+.nm2{flex:1;font-size:20px;font-weight:700}
 @media (max-width:900px){
+  #roomTag{display:none}
   body{overflow:auto}
   #app{display:block;height:auto}
   #side{padding:8px 12px 30px}
@@ -107,6 +125,8 @@ tr.off td{opacity:.45}
     <a class="icon" href="../" aria-label="All games">🏠</a>
     <h1>🏢 Tile Tycoon</h1>
     <div id="turnBox"></div>
+    <span id="roomTag"></span>
+    <button class="icon" id="micBtn" aria-label="Microphone" style="display:none">🔇</button>
     <button class="icon" id="speedBtn" aria-label="Speed">🐢</button>
     <button class="icon" id="helpBtn" aria-label="How to play">❓</button>
     <button class="icon" id="newBtn" aria-label="New game">🔄</button>
@@ -120,7 +140,12 @@ tr.off td{opacity:.45}
   </aside>
 </div>
 <div id="overlay"><div class="modal" id="modal"></div></div>
+<div id="toast"></div>
+<div id="audio" hidden></div>
+<!-- Online play and family accounts reuse Pinochle's libraries and sign-in, so one account works for both games. -->
+<script src="../pinochle/vendor/peerjs.min.js"></script>
+<script src="../pinochle/vendor/supabase.js"></script>
 <script src="./engine.js"></script>
-<script src="./game.js"></script>
+<script type="module" src="./game.js"></script>
 </body>
 </html>
