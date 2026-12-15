@@ -7,13 +7,17 @@
 -- ---------------------------------------------------------------- tables
 create table if not exists public.draw_guess_games (
   id text primary key,
-  mode text not null check (mode in ('classic', 'teams')),
+  mode text not null,                     -- 'classic' (First to Guess), 'points' (Speed Points) or 'teams'
   players int not null check (players between 2 and 16),
   rounds int not null,
   started_at timestamptz,
   ended_at timestamptz not null default now(),
   reported_by uuid references public.pinochle_players (id) on delete set null
 );
+
+-- Which modes are allowed (re-made each run, so new modes can be added).
+alter table public.draw_guess_games drop constraint if exists draw_guess_games_mode_check;
+alter table public.draw_guess_games add constraint draw_guess_games_mode_check check (mode in ('classic', 'points', 'teams'));
 
 create table if not exists public.draw_guess_game_players (
   game_id text not null references public.draw_guess_games (id) on delete cascade,
@@ -75,7 +79,7 @@ begin
 
   insert into draw_guess_games (id, mode, players, rounds, started_at, reported_by)
   values (gid,
-    case when g ->> 'mode' = 'teams' then 'teams' else 'classic' end,
+    case when g ->> 'mode' in ('teams', 'points') then g ->> 'mode' else 'classic' end,
     n,
     least(greatest(coalesce((g ->> 'rounds')::int, 0), 0), 1000),
     case when (g ->> 'startedAt') ~ '^[0-9]+$' then to_timestamp((g ->> 'startedAt')::bigint / 1000.0) end,
@@ -113,7 +117,7 @@ language sql stable security definer set search_path = public as $$
     'got', (select coalesce(sum(got), 0) from mine),
     'drew', (select coalesce(sum(drew), 0) from mine),
     'drawGot', (select coalesce(sum(draw_got), 0) from mine),
-    'bestScore', (select coalesce(max(score), 0) from mine where mode = 'classic'),
+    'bestScore', (select coalesce(max(score), 0) from mine where mode <> 'teams'),
     'lastPlayed', (select max(ended_at) from mine)
   );
 $$;

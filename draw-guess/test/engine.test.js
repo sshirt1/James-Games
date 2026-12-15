@@ -31,7 +31,7 @@ t('guess checking: spelling counts, case and spaces don’t', () => {
   assert.equal(E.checkGuess('cat', ''), 'wrong');
 });
 
-t('everyone guesses: drawer picks, order points, round ends when all got it', () => {
+t('first to guess: drawer picks, first right guess wins the round', () => {
   const S = E.newGame(opts({ players: P(4), turns: 2 }), 7);
   assert.equal(S.nRounds, 8);
   assert.equal(S.phase, 'pick');
@@ -41,29 +41,59 @@ t('everyone guesses: drawer picks, order points, round ends when all got it', ()
   assert.equal(E.pickWord(S, d, 2), null);
   assert.equal(S.phase, 'draw');
   const word = S.word;
-  const [a, b, c] = E.guessers(S);
+  const [a, b] = E.guessers(S);
   assert.ok(!E.guessers(S).includes(d));
   assert.match(E.guess(S, d, word).err, /drawing/);
   assert.equal(E.guess(S, a, 'zzzzzz').result, 'wrong');
   assert.deepEqual(S.feed.at(-1), { seat: a, text: 'zzzzzz' });
-  assert.equal(E.guess(S, a, word.toUpperCase()).result, 'right');
-  assert.match(E.guess(S, a, word).err, /already/);
-  assert.equal(E.guess(S, b, word).result, 'right');
-  assert.deepEqual(E.waitingFor(S), [c]);
-  assert.deepEqual(E.waitingFor(S, [c]), []);
-  assert.equal(S.players[a].score, 3);
-  assert.equal(S.players[b].score, 2);
-  assert.equal(S.players[d].score, 2);
-  assert.equal(E.guess(S, c, word).result, 'right');
-  assert.equal(S.players[c].score, 1);
-  assert.equal(S.players[d].score, 3);
+  assert.equal(E.guess(S, b, word.toUpperCase()).result, 'right');
   assert.equal(S.phase, 'reveal');
+  assert.equal(S.players[b].score, 1);
+  assert.equal(S.players[d].score, 1);
+  assert.equal(S.players[a].score, 0);
   assert.equal(S.last.word, word);
-  assert.deepEqual(S.last.got, [a, b, c]);
+  assert.deepEqual(S.last.got, [b]);
+  assert.deepEqual(S.last.gains, { [b]: 1, [d]: 1 });
   assert.equal(E.nextRound(S), null);
   assert.equal(S.phase, 'pick');
   assert.notEqual(S.drawers[0], d);
   assert.ok(!S.choices.includes(word));
+});
+
+t('speed points: sooner is worth more, letters cost points, drawer gets the average', () => {
+  const S = E.newGame(opts({ players: P(4), mode: 'points', timers: { pick: 20, draw: 100, next: 15 }, hints: { length: 0, letters: 40 } }), 7);
+  assert.equal(S.mode, 'points');
+  const d = S.drawers[0];
+  E.pickWord(S, d, 0);
+  S.word = 'rocket'; S.reveal = [0, 1, 2, 3, 4, 5];
+  const [a, b, c] = E.guessers(S);
+  S.elapsed = 0; assert.equal(E.worth(S), 10);
+  assert.equal(E.guess(S, a, 'rocket').result, 'right');
+  assert.equal(S.players[a].score, 10);
+  assert.equal(S.phase, 'draw');                     // the others can still get it
+  assert.match(E.guess(S, a, 'rocket').err, /already/);
+  S.elapsed = 50;                                     // half the time gone, 1 letter showing: 2 + 4 - 1
+  assert.equal(E.hintKey(S), 'r_____');
+  assert.equal(E.worth(S), 5);
+  assert.equal(E.guess(S, b, 'Rocket').result, 'right');
+  assert.equal(S.players[b].score, 5);
+  S.elapsed = 1000; assert.equal(E.worth(S), 1);      // never less than 1
+  assert.deepEqual(E.waitingFor(S), [c]);
+  assert.equal(E.endRound(S), null);                  // time's up: c gets nothing
+  assert.equal(S.players[c].score, 0);
+  assert.equal(S.players[d].score, 5);                // (10 + 5 + 0) / 3
+  assert.deepEqual(S.last.gains, { [a]: 10, [b]: 5, [d]: 5 });
+  assert.equal(S.players[d].stats.drawGot, 2);
+});
+
+t('speed points: round ends when everyone has it; no time limit still counts down', () => {
+  const S = E.newGame(opts({ players: P(3), mode: 'points', timers: { pick: 0, draw: 0, next: 0 }, hints: { length: -1, letters: -1 } }), 3);
+  E.pickWord(S, S.drawers[0], 0);
+  S.elapsed = 60; assert.equal(E.worth(S), 6);        // half of 120 s
+  const [a, b] = E.guessers(S);
+  E.guess(S, a, S.word); E.markGot(S, S.drawers[0], b);
+  assert.equal(S.phase, 'reveal');
+  assert.equal(S.players[S.drawers[0]].score, 6);
 });
 
 t('every player draws "turns" times', () => {
@@ -87,8 +117,8 @@ t('close guesses are private; drawer can mark who said it', () => {
   assert.equal(S.feed.length, 0);
   assert.match(E.markGot(S, a, b), /Only the drawer/);
   assert.equal(E.markGot(S, d, b), null);
-  assert.equal(S.players[b].score, 3);
-  assert.deepEqual(E.guessers(S), [a]);
+  assert.equal(S.players[b].score, 1);
+  assert.equal(S.phase, 'reveal');
 });
 
 t('hints: length, then letters one at a time, never more than half', () => {

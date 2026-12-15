@@ -1,9 +1,13 @@
 // Draw & Guess rules (no screen code; also runs in Node for the tests).
 //
-// Two ways to play:
-// - 🎨 Everyone Guesses ('classic'): one person draws, everyone else types guesses. The drawer picks 1 of 3 words.
-//   The first right guess gets 3 points, the second 2, everyone after that 1. The drawer gets 1 point for each
-//   person who gets it. The round ends when everyone has it, or time runs out.
+// Three ways to play:
+// - ⚡ First to Guess ('classic'): one person draws, everyone else types guesses. The drawer picks 1 of 3 words.
+//   The first person to guess it gets +1, the drawer gets +1, and the round ends.
+// - ⭐ Speed Points ('points'): like First to Guess, but everyone who guesses it scores. A guess is worth more the
+//   sooner it comes: 10 points at the start, going down as time passes and by 1 more for every letter the hint
+//   shows (never less than 1). The round ends when everyone has it, or time runs out (no points then). The drawer
+//   gets the average of everyone's points (people who didn't get it count as 0), so the more people get it, and
+//   the faster, the more the drawer gets.
 // - 🏁 Team Race ('teams'): players split into teams. Each round every team has one drawer, all drawing the SAME
 //   word, and each team only sees its own drawer's picture. Everyone sees every wrong guess (from all teams).
 //   The first team to guess it wins the round (+1 for the team). A drawer can also tap "They got it!" (for a
@@ -20,7 +24,8 @@
   const MAX_GUESS = 30;
   const FEED_MAX = 60;            // guesses kept in the shared list
   const LETTER_EVERY = 15;        // seconds between letters once letters have started
-  const ORDER_POINTS = [3, 2];    // classic: 1st right guess, 2nd, then 1 each
+  const MAX_WORTH = 10;           // Speed Points: what a guess is worth right at the start
+  const SLOW_SECONDS = 120;       // Speed Points with no time limit: the time part runs out after this long
 
   // ---------------------------------------------------------------- random numbers (seeded, so tests repeat)
   function rng(seed) {
@@ -73,13 +78,13 @@
     return t;
   }
 
-  // opts: { players: [{name, team?}], mode: 'classic'|'teams', teams: [[seat,...],...] (Team Race),
+  // opts: { players: [{name, team?}], mode: 'classic'|'points'|'teams', teams: [[seat,...],...] (Team Race),
   //   turns: times each person draws (classic) / around each team (teams),
   //   words: { easy:[], medium:[], hard:[] }, level: 'easy'|'medium'|'hard'|'mix',
   //   timers: { pick, draw, next } (seconds, 0 = no limit), hints: { length, letters } (seconds; -1 = never) }
   function newGame(opts, seed) {
     const players = opts.players || [];
-    const mode = opts.mode === 'teams' ? 'teams' : 'classic';
+    const mode = ['teams', 'points'].includes(opts.mode) ? opts.mode : 'classic';
     if (players.length < 2) throw new Error('You need at least 2 players.');
     const r = rng(seed ?? randomSeed());
     const S = {
@@ -90,7 +95,7 @@
       hints: { length: 0, letters: 30, ...(opts.hints || {}) },
       players: players.map(newPlayer),
       teams: [],                  // Team Race: [{ name, emoji, members: [seat], score, next }]
-      order: [],                  // Everyone Guesses: drawer of each round, in order
+      order: [],                  // First to Guess and Speed Points: drawer of each round, in order
       phase: 'pick',              // 'pick' | 'draw' | 'reveal' | 'over'
       round: -1, nRounds: 0,
       word: '', choices: [],      // the word being drawn (host only), and the 3 the drawer can pick from
@@ -160,7 +165,7 @@
 
   function startRound(S, i) {
     S.round = i;
-    S.got = []; S.feed = []; S.close = {}; S.elapsed = 0; S.word = ''; S.choices = []; S.reveal = [];
+    S.got = []; S.gains = {}; S.feed = []; S.close = {}; S.elapsed = 0; S.word = ''; S.choices = []; S.reveal = [];
     if (S.mode === 'teams') {
       S.drawers = liveTeams(S).map((t) => {
         const m = teamActive(S, t), T = S.teams[t];
@@ -179,7 +184,7 @@
     }
   }
 
-  // Everyone Guesses: the drawer picks one of the 3 words (or time runs out and the game picks).
+  // First to Guess and Speed Points: the drawer picks one of the 3 words (or time runs out and the game picks).
   function pickWord(S, seat, idx) {
     if (S.phase !== 'pick') return 'Not picking a word right now.';
     if (seat != null && seat !== S.drawers[0]) return 'It’s not your turn to draw.';
@@ -272,11 +277,26 @@
       return;
     }
     S.got.push(seat);
-    p.score += ORDER_POINTS[S.got.length - 1] || 1;
     const d = S.drawers[0];
-    S.players[d].score += 1;
     S.players[d].stats.drawGot += 1;
-    if (!guessers(S).length) endRound(S);
+    const n = S.mode === 'points' ? worth(S) : 1;
+    p.score += n;
+    S.gains[seat] = n;
+    S.feed[S.feed.length - 1].n = n;
+    if (S.mode === 'classic') {          // first to guess: the drawer gets a point too, and the round is over
+      S.players[d].score += 1;
+      S.gains[d] = 1;
+      endRound(S);
+    } else if (!guessers(S).length) endRound(S);
+  }
+
+  // Speed Points: what a right guess is worth right now (see the top of this file).
+  function worth(S) {
+    const total = S.timers.draw > 0 ? S.timers.draw : SLOW_SECONDS;
+    const left = Math.max(0, 1 - S.elapsed / total);
+    const h = hint(S);
+    const letters = h ? h.filter((c) => c != null && /[a-z0-9]/i.test(c)).length : 0;
+    return Math.max(1, Math.round(2 + (MAX_WORTH - 2) * left) - letters);
   }
 
   // A drawer taps "They got it!" (the word was said out loud). Classic: pick who said it. Teams: their team wins
@@ -302,8 +322,16 @@
   function endRound(S) {
     if (S.phase === 'pick') pickWord(S, null, 0);
     if (S.phase !== 'draw') return 'Not drawing right now.';
+    if (S.mode === 'points') {
+      // The drawer gets the average of everyone's points (people who didn't get it count as 0).
+      const d = S.drawers[0];
+      const others = active(S).filter((k) => k !== d).length;
+      const sum = S.got.reduce((n, k) => n + (S.gains[k] || 0), 0);
+      const n = others ? Math.round(sum / others) : 0;
+      if (n) { S.players[d].score += n; S.gains[d] = n; }
+    }
     S.last = {
-      round: S.round, word: S.word, drawers: S.drawers.slice(), got: S.got.slice(),
+      round: S.round, word: S.word, drawers: S.drawers.slice(), got: S.got.slice(), gains: { ...S.gains },
       team: S.mode === 'teams' ? (S.got[0]?.team ?? null) : null,
     };
     S.phase = 'reveal';
@@ -319,7 +347,7 @@
     return null;
   }
 
-  // Everyone Guesses: the drawer is away while picking, so their turn is passed (nothing is shown).
+  // First to Guess and Speed Points: the drawer is away while picking, so their turn is passed (nothing is shown).
   function passTurn(S) {
     if (S.phase !== 'pick') return 'Not picking a word right now.';
     if (S.round >= S.nRounds - 1) { finish(S); return null; }
@@ -375,7 +403,7 @@
     if (!p || p.out) return 'They are not in the game.';
     p.out = true;
     delete S.close[seat];
-    if (S.mode === 'classic') {
+    if (S.mode !== 'teams') {
       // Their turns still to come are dropped.
       const from = S.phase === 'reveal' || S.phase === 'over' ? S.round + 1 : S.round;
       const drawingNow = S.phase === 'draw' && S.drawers[0] === seat;
@@ -405,7 +433,7 @@
   }
 
   const api = {
-    MAX_GUESS, LETTER_EVERY, TEAMS, rng, shuffle, norm, oneOff, checkGuess, splitTeams, newGame, nextWords,
+    MAX_GUESS, LETTER_EVERY, MAX_WORTH, TEAMS, worth, rng, shuffle, norm, oneOff, checkGuess, splitTeams, newGame, nextWords,
     pickWord, newWord, active, teamActive, liveTeams, isDrawer, canvasFor, guessers, waitingFor, hint, hintKey,
     guess, markGot, endRound, nextRound, passTurn, skip, scoreOf, places, addPlayer, removePlayer, bringBack,
   };
