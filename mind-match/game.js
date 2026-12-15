@@ -828,13 +828,15 @@ function revealHTML() {
       const [a, b] = members;
       const pa = L.picks[a], pb = L.picks[b];
       const half = S.mode === 'duo' && !all;   // Duo, one by one: the first partner's picks, no matches marked yet
-      const cls = (id, mineP, other) => (!half && other.includes(id) ? (S.orderBonus && other.indexOf(id) === mineP.indexOf(id) ? 'same' : 'match') : '');
+      const top = S.orderBonus ? E.compare(pa, pb).same : [];   // matched in order from the 1st spot
+      const cls = (id, mineP, other) => (!half && other.includes(id) ? (top.includes(id) ? 'same' : 'match') : '');
       body = row(a, pa.length ? pa.map((id, j) => cardHTML(id, { n: j + 1, cls: cls(id, pa, pb) })).join('') : none)
         + (half ? `<div class="rvp wait">🥁 Next: ${esc(nameOf(b))}…</div>` : row(b, pb.length ? pb.map((id, j) => cardHTML(id, { n: j + 1, cls: cls(id, pb, pa) })).join('') : none));
       if (half) { h += `<div class="rvrow new" style="border-color:${sideColor(i)}"><div class="hd">${label0}</div>${body}</div>`; continue; }
     } else {
       const k = members[0], p = L.picks[k];
-      const sameSpot = (id, j) => S.orderBonus && L.picks.some((q, o) => o !== k && q[j] === id);
+      // Green when someone else matched this one AND every spot above it, in order.
+      const sameSpot = (id, j) => S.orderBonus && L.picks.some((q, o) => o !== k && E.compare(p, q).same.length > j);
       body = `<div class="rvp"><div class="cards">${p.length ? p.map((id, j) => {
         const others = (L.counts[id] || 1) - 1;
         return cardHTML(id, { n: j + 1, cls: others ? (sameSpot(id, j) ? 'same' : 'match') : '', badge: others ? `+${others}` : '' });
@@ -845,7 +847,7 @@ function revealHTML() {
   h += '</div>';
   // Scores wait until everyone is showing.
   if (!all) return h + '<div class="row"><button class="btn gray small" data-a="showAll">⏩ Show all</button></div>';
-  h += `<p class="soft" style="font-size:15px">${S.mode !== 'everyone' ? '⭐ Gold = you both picked it.' : '⭐ Gold = someone else picked it too (+ how many).'}${S.orderBonus ? ' 💚 Green = same spot, +1 more!' : ''}</p>`;
+  h += `<p class="soft" style="font-size:15px">${S.mode !== 'everyone' ? '⭐ Gold = you both picked it.' : '⭐ Gold = someone else picked it too (+ how many).'}${S.orderBonus ? ' 💚 Green = same spot, in order from the 1st, +1 more!' : ''}</p>`;
   // Standings
   const pl = E.places(S);
   const rank = S.sides.map((_, i) => i).sort((a, b) => S.scores[b] - S.scores[a]);
@@ -951,7 +953,7 @@ function helpHTML() {
   <h3>🤝 Duo mode</h3>
   <p>Just 2 players on the same team, with nobody to beat. Play some rounds, match as many as you can, and try to beat your best score!</p>
   <h3>🎯 Same spot bonus</h3>
-  <p>If the host turns it on, a match in the same spot (both put it 1st, say) scores 1 more point.</p>
+  <p>If the host turns it on, matching <b>in order from the top</b> scores more. Both put the same picture 1st? +1 more. The same 2nd too? +1 more again, and so on. It stops at the first spot that's different, so a match only in 3rd place is just a normal match.</p>
   <h3>🏁 The end</h3>
   <p>The host chooses: the first to a score wins, or the best score after some rounds.</p>
   <p>👀 Press and hold a picture to see it big. The host can ✏️ type their own word or 🎲 roll a new one.</p>

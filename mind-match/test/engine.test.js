@@ -107,4 +107,26 @@ t('words fit the deck: every word used has enough fitting pictures', () => {
     assert.ok(S.topicPool.includes(S.topic));
   }
 });
+
+t('order bonus counts only from the top, per pair', () => {
+  // compare(): same = spots that match from the 1st down, stopping at the first difference
+  assert.deepEqual(E.compare(['a', 'b', 'c'], ['a', 'b', 'x']).same, ['a', 'b']);
+  assert.deepEqual(E.compare(['a', 'b', 'c'], ['x', 'b', 'c']).same, []);           // 2nd and 3rd match, 1st doesn't: no bonus
+  assert.deepEqual(E.compare(['a', 'b', 'c'], ['a', 'x', 'c']).same, ['a']);        // 3rd alone doesn't count
+  // Teams: only a 3rd-place match is a plain match (1 point), not double
+  const T = E.newGame({ players: P(4), mode: 'teams', teams: [[0, 1], [2, 3]], picks: 3, orderBonus: true, bank, seed: 4, end: { type: 'rounds', value: 5 } });
+  let d = T.deck;
+  E.lockIn(T, 0, [d[0], d[1], d[2]]); E.lockIn(T, 1, [d[5], d[6], d[2]]);          // match in 3rd only -> 1
+  E.lockIn(T, 2, [d[0], d[1], d[9]]); E.lockIn(T, 3, [d[0], d[1], d[8]]);          // 1st and 2nd in order -> 2 + 2 = 4
+  E.reveal(T);
+  assert.deepEqual(T.scores, [1, 4]);
+  // Everyone: I match player 1 on my 1st pick and player 2 on my 2nd pick (but not 2's 1st): only the 1st is double
+  const S = E.newGame({ players: P(3), mode: 'everyone', picks: 3, orderBonus: true, bank, seed: 6, end: { type: 'rounds', value: 5 } });
+  d = S.deck;
+  E.lockIn(S, 0, [d[0], d[1], d[2]]);
+  E.lockIn(S, 1, [d[0], d[7], d[8]]);    // with me: d0 in 1st -> 1 + 1 = 2
+  E.lockIn(S, 2, [d[9], d[1], d[8]]);    // with me: d1 in 2nd, but 1st differs -> 1; with player 1: d8 in 3rd only -> 1
+  E.reveal(S);
+  assert.deepEqual(S.scores, [3, 3, 2]);
+});
 console.log(`${ok} checks passed`);

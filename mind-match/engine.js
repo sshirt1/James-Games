@@ -1,10 +1,10 @@
 // Mind Match rules (no screen code; also runs in Node for the tests).
 // Everyone at the table gets the same 54 picture cards. Each round shows a topic word, and every player
 // secretly picks the 3 or 5 pictures that fit it best, in order. Then everyone's picks are shown.
-//  - Teams mode: partners score 1 point for each picture they both picked (+1 more for each one in the
-//    same spot when the order bonus is on).
-//  - Everyone mode: you score 1 point for each picture you share with each other player (+1 for the
-//    same spot with the bonus on).
+//  - Teams mode: partners score 1 point for each picture they both picked. With the order bonus on, +1 more
+//    for each spot that matches from the top (1st, 2nd, ...) until the first spot that's different.
+//  - Everyone mode: you score 1 point for each picture you share with each other player (and the order
+//    bonus with each other player, counted the same way).
 //  - Duo mode: exactly 2 players on one team, no opponents. Scored like teams; you play a set number
 //    of rounds and try to beat your best score.
 // The game ends at a target score or after a set number of rounds, as the host chose (Duo: always rounds).
@@ -203,7 +203,10 @@
   // How well two players' picks match.
   function compare(a, b) {
     const shared = a.filter((id) => b.includes(id));
-    const same = a.filter((id, i) => b[i] === id);
+    // The order bonus only counts spots that match from the top: 1st, then 2nd, ... and stops at the
+    // first spot that's different (a match in 3rd place alone is just a match).
+    const same = [];
+    for (let i = 0; i < a.length && a[i] === b[i]; i++) same.push(a[i]);
     return { shared, same };
   }
   const pairPoints = (S, a, b) => { const c = compare(a, b); return c.shared.length + (S.orderBonus ? c.same.length : 0); };
