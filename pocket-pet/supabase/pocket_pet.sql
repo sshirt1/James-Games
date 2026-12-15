@@ -5,8 +5,9 @@
 -- Safe to run again (it only creates what's missing and replaces the functions).
 --
 -- The rules here match pocket-pet/pet.js (test/pet.test.js checks they agree). The server works out the time,
--- so changing the clock on the iPad can't hurry or cheat the pet. Every need lasts 48 hours from full; nothing
+-- so changing the clock on the iPad can't hurry or cheat the pet. Every need lasts 30 hours from full; nothing
 -- bad happens before then, and the worst thing after that is a tummy ache that 💊 medicine fixes.
+-- ⏸️ Pause freezes the pet (for trips away) until it's unpaused.
 
 -- ---------------------------------------------------------------- tables
 create table if not exists public.pocket_pet_pets (
@@ -46,6 +47,10 @@ create table if not exists public.pocket_pet_hearts (
   at timestamptz not null default now(),
   primary key (from_id, to_id, day)
 );
+-- added after the first version (safe if they're already there)
+alter table public.pocket_pet_pets add column if not exists extra text not null default '';
+alter table public.pocket_pet_pets add column if not exists paused_at timestamptz;
+
 create index if not exists pocket_pet_hearts_to on public.pocket_pet_hearts (to_id, at desc);
 
 -- Nobody reads or writes these tables directly: only through the functions below.
@@ -58,12 +63,40 @@ create or replace function public.pocket_pet_catalog()
 returns table (id text, kind text, price int)
 language sql immutable as $$
   values
-    ('bow', 'hat', 15), ('flower', 'hat', 15), ('cap', 'hat', 20), ('party', 'hat', 25),
-    ('glasses', 'hat', 30), ('headphones', 'hat', 35), ('tophat', 'hat', 40), ('halo', 'hat', 45),
-    ('gradcap', 'hat', 50), ('crown', 'hat', 60), ('wizard', 'hat', 70), ('horn', 'hat', 80),
-    ('garden', 'room', 50), ('beach', 'room', 80), ('snow', 'room', 80), ('candy', 'room', 100), ('space', 'room', 120),
+    ('bow', 'hat', 15), ('flower', 'hat', 15), ('daisy', 'hat', 10), ('hibiscus', 'hat', 12),
+    ('sunflower', 'hat', 14), ('clover', 'hat', 10), ('leaf', 'hat', 10), ('feather', 'hat', 12),
+    ('starclip', 'hat', 15), ('moon', 'hat', 15), ('snowflake', 'hat', 12), ('butterfly', 'hat', 18),
+    ('ladybug', 'hat', 14), ('bee', 'hat', 14), ('cherries', 'hat', 12), ('lollipop', 'hat', 14),
+    ('balloon', 'hat', 16), ('cap', 'hat', 20), ('sunhat', 'hat', 25), ('helmet', 'hat', 25),
+    ('beanie', 'hat', 22), ('party', 'hat', 25), ('strawberry', 'hat', 18), ('mushroom', 'hat', 22),
+    ('pumpkin', 'hat', 24), ('cactus', 'hat', 20), ('rainbow', 'hat', 30), ('cloud', 'hat', 18),
+    ('chick', 'hat', 28), ('frog', 'hat', 28), ('bird', 'hat', 28), ('snail', 'hat', 24),
+    ('turtle', 'hat', 30), ('crab', 'hat', 30), ('octopus', 'hat', 32), ('cupcakehat', 'hat', 20),
+    ('cakehat', 'hat', 30), ('donuthat', 'hat', 20), ('catears', 'hat', 30), ('antenna', 'hat', 30),
+    ('devil', 'hat', 32), ('headphones', 'hat', 35), ('propeller', 'hat', 38), ('tophat', 'hat', 40),
+    ('chef', 'hat', 40), ('santa', 'hat', 40), ('flowercrown', 'hat', 42), ('halo', 'hat', 45),
+    ('cowboy', 'hat', 45), ('gradcap', 'hat', 50), ('pirate', 'hat', 55), ('viking', 'hat', 60),
+    ('crown', 'hat', 60), ('wizard', 'hat', 70), ('horn', 'hat', 80),
+    ('glasses', 'extra', 30), ('nerdglasses', 'extra', 25), ('heartglasses', 'extra', 35), ('starglasses', 'extra', 35),
+    ('monocle', 'extra', 40), ('goggles', 'extra', 30), ('mustache', 'extra', 25), ('clownnose', 'extra', 15),
+    ('bowtie', 'extra', 20), ('necktie', 'extra', 22), ('scarf', 'extra', 25), ('bandana', 'extra', 20),
+    ('medal', 'extra', 35), ('bell', 'extra', 18), ('lei', 'extra', 30), ('necklace', 'extra', 22),
+    ('pearls', 'extra', 40), ('gem', 'extra', 60), ('heartpendant', 'extra', 30), ('ribbon', 'extra', 15),
+    ('garden', 'room', 50), ('flowers', 'room', 50), ('forest', 'room', 60), ('farm', 'room', 60),
+    ('playground', 'room', 60), ('beach', 'room', 80), ('snow', 'room', 80), ('autumn', 'room', 70),
+    ('camping', 'room', 70), ('kitchen', 'room', 70), ('library', 'room', 75), ('bakery', 'room', 80),
+    ('desert', 'room', 80), ('arctic', 'room', 90), ('jungle', 'room', 90), ('candy', 'room', 100),
+    ('rainbow-land', 'room', 100), ('city', 'room', 100), ('underwater', 'room', 110), ('clouds', 'room', 110),
+    ('disco', 'room', 110), ('pirate-ship', 'room', 120), ('dinoland', 'room', 120), ('space', 'room', 120),
+    ('castle', 'room', 150),
     ('cookie', 'treat', 3), ('melon', 'treat', 3), ('icecream', 'treat', 4), ('donut', 'treat', 4),
-    ('cupcake', 'treat', 5), ('pizza', 'treat', 5)
+    ('cupcake', 'treat', 5), ('pizza', 'treat', 5), ('strawberry-treat', 'treat', 2), ('banana', 'treat', 2),
+    ('grapes', 'treat', 2), ('cherry', 'treat', 3), ('peach', 'treat', 3), ('pineapple', 'treat', 3),
+    ('mango', 'treat', 3), ('cake', 'treat', 5), ('birthday', 'treat', 8), ('chocolate', 'treat', 4),
+    ('candy-treat', 'treat', 2), ('lolly', 'treat', 3), ('pudding', 'treat', 4), ('pie', 'treat', 5),
+    ('popcorn', 'treat', 3), ('pretzel', 'treat', 3), ('waffle', 'treat', 4), ('pancakes', 'treat', 5),
+    ('honey', 'treat', 4), ('juice', 'treat', 2), ('milk', 'treat', 2), ('burger', 'treat', 6),
+    ('taco', 'treat', 5), ('sushi', 'treat', 6)
 $$;
 
 -- A time zone name the server knows, or UTC.
@@ -82,12 +115,12 @@ returns public.pocket_pet_pets
 language plpgsql stable as $$
 declare
   h double precision;
-  r double precision := 100.0 / 48;   -- HOURS_TO_EMPTY
+  r double precision := 100.0 / 30;   -- HOURS_TO_EMPTY
   awake_h double precision;
   asleep_h double precision;
   down double precision;
 begin
-  if p.hatched_at is null then
+  if p.hatched_at is null or p.paused_at is not null then  -- an egg or a paused pet doesn't change
     if t > p.updated_at then p.updated_at := t; end if;
     return p;
   end if;
@@ -147,8 +180,8 @@ returns jsonb
 language sql immutable as $$
   select jsonb_build_object(
     'shape', case when l ->> 'shape' in ('blob', 'kitty', 'bunny', 'bear', 'dino', 'octo') then l ->> 'shape' else 'blob' end,
-    'color', case when jsonb_typeof(l -> 'color') = 'number' and (l ->> 'color') ~ '^[0-9]$' then (l ->> 'color')::int else 0 end,
-    'pattern', case when l ->> 'pattern' in ('plain', 'spots', 'stripes', 'belly') then l ->> 'pattern' else 'plain' end,
+    'color', case when jsonb_typeof(l -> 'color') = 'number' and (l ->> 'color') ~ '^(1?[0-9])$' then (l ->> 'color')::int else 0 end,
+    'pattern', case when l ->> 'pattern' in ('plain', 'spots', 'stripes', 'belly', 'hearts', 'stars', 'patch', 'socks') then l ->> 'pattern' else 'plain' end,
     'eyes', case when l ->> 'eyes' in ('round', 'sparkle', 'big', 'lashes') then l ->> 'eyes' else 'round' end);
 $$;
 
@@ -219,10 +252,13 @@ begin
   d := (t at time zone tz)::date;
   p_arg := coalesce(p_arg, '');
 
-  if p_action <> 'hatch' and p_action in ('feed', 'play', 'pet', 'clean', 'sleep', 'wake', 'medicine', 'gift') and p.hatched_at is null then
+  if p.paused_at is not null and p_action not in ('unpause', 'buy', 'wear', 'unwear', 'room', 'style', 'rename') then
+    raise exception 'Your pet is paused. ⏸️ Tap ▶️ to come back first!';
+  end if;
+  if p_action in ('feed', 'play', 'pet', 'clean', 'sleep', 'wake', 'medicine', 'gift', 'pause') and p.hatched_at is null then
     raise exception 'Hatch the egg first! 🥚';
   end if;
-  if p_action in ('feed', 'play', 'clean', 'sleep') and p.sick then
+  if p_action in ('feed', 'play', 'clean', 'sleep', 'pause') and p.sick then
     raise exception 'I have a tummy ache… 🤒 I need medicine first! 💊';
   end if;
   if p_action in ('feed', 'play') and p.sleeping then
@@ -253,7 +289,7 @@ begin
     got := greatest(0, least(n, 25, 60 - p.play_coins));  -- PLAY_COINS_PER_GAME, PLAY_COINS_PER_DAY
     p.coins := p.coins + got; p.play_coins := p.play_coins + got;
     res := jsonb_build_object('coins', got);
-    p.fun := least(100, p.fun + 50);  -- PLAY_FUN
+    p.fun := 100;  -- one game fills fun all the way
     p := pocket_pet_care(p, d);
   when 'pet' then
     if not p.sick then p.fun := least(100, p.fun + 5); end if;  -- PET_FUN
@@ -282,7 +318,7 @@ begin
     res := jsonb_build_object('coins', n);
     if random() < 0.25 then  -- GIFT_ITEM_CHANCE
       select c.id into it from pocket_pet_catalog() c
-      where c.kind = 'hat' and c.price <= 40 and not (c.id = any (p.items)) order by random() limit 1;
+      where c.kind in ('hat', 'extra') and c.price <= 40 and not (c.id = any (p.items)) order by random() limit 1;
       if found then p.items := p.items || it.id; res := res || jsonb_build_object('item', it.id); end if;
     end if;
     p := pocket_pet_care(p, d);
@@ -292,12 +328,27 @@ begin
     if it.id = any (p.items) then raise exception 'You already have that!'; end if;
     if p.coins < it.price then raise exception 'You need % 🪙 for that.', it.price; end if;
     p.coins := p.coins - it.price; p.items := p.items || it.id;
-  when 'wear' then
-    if p_arg <> '' and not (p_arg = any (p.items)) then raise exception 'Buy it in the shop first.'; end if;
-    if p_arg <> '' and not exists (select 1 from pocket_pet_catalog() c where c.id = p_arg and c.kind = 'hat') then
-      raise exception 'You can’t wear that.';
+  when 'wear' then  -- a hat goes on the head, an extra on the face or neck; '' takes the hat off
+    if p_arg = '' then p.hat := '';
+    else
+      if not (p_arg = any (p.items)) then raise exception 'Buy it in the shop first.'; end if;
+      select * into it from pocket_pet_catalog() c where c.id = p_arg;
+      if not found or it.kind not in ('hat', 'extra') then raise exception 'You can’t wear that.'; end if;
+      if it.kind = 'hat' then p.hat := p_arg; else p.extra := p_arg; end if;
     end if;
-    p.hat := p_arg;
+  when 'unwear' then
+    if p_arg = 'extra' then p.extra := ''; else p.hat := ''; end if;
+  when 'pause' then
+    if p.paused_at is not null then raise exception 'Already paused. ⏸️'; end if;
+    p.paused_at := t;
+    p := pocket_pet_care(p, d);
+  when 'unpause' then
+    if p.paused_at is null then raise exception 'Not paused! ▶️'; end if;
+    -- the days away don't count against the streak
+    n := d - (p.paused_at at time zone tz)::date - 1;
+    if n > 0 and p.last_care_day is not null then p.last_care_day := p.last_care_day + n; end if;
+    p.paused_at := null; p.updated_at := t;
+    p := pocket_pet_care(p, d);
   when 'room' then
     if p_arg not in ('', 'home') and not (p_arg = any (p.items)) then raise exception 'Buy it in the shop first.'; end if;
     if p_arg not in ('', 'home') and not exists (select 1 from pocket_pet_catalog() c where c.id = p_arg and c.kind = 'room') then
@@ -315,7 +366,7 @@ begin
   end case;
 
   update pocket_pet_pets set
-    name = p.name, look = p.look, hat = p.hat, room = p.room, items = p.items, coins = p.coins,
+    name = p.name, look = p.look, hat = p.hat, extra = p.extra, paused_at = p.paused_at, room = p.room, items = p.items, coins = p.coins,
     food = p.food, fun = p.fun, clean = p.clean, energy = p.energy, sleeping = p.sleeping, sick = p.sick,
     sick_count = p.sick_count, hatched_at = p.hatched_at, updated_at = p.updated_at, tz = p.tz,
     care_days = p.care_days, streak = p.streak, best_streak = p.best_streak, last_care_day = p.last_care_day,
@@ -332,7 +383,8 @@ language sql stable security definer set search_path = public as $$
   select coalesce(jsonb_agg(x order by (x ->> 'care_days')::int desc, x ->> 'name'), '[]'::jsonb)
   from (
     select jsonb_build_object(
-      'owner', s.owner, 'owner_name', pl.name, 'name', s.name, 'look', s.look, 'hat', s.hat, 'room', s.room,
+      'owner', s.owner, 'owner_name', pl.name, 'name', s.name, 'look', s.look, 'hat', s.hat, 'extra', s.extra, 'room', s.room,
+      'paused_at', s.paused_at,
       'food', s.food, 'fun', s.fun, 'clean', s.clean, 'energy', s.energy, 'sleeping', s.sleeping, 'sick', s.sick,
       'hatched_at', s.hatched_at, 'updated_at', s.updated_at, 'care_days', s.care_days, 'streak', s.streak,
       'best_streak', s.best_streak, 'hearts_got', s.hearts_got, 'created_at', s.created_at,

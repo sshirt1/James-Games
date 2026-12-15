@@ -6,6 +6,7 @@ import { account, signIn, signOut, verify, supabaseClient as sb } from '../pinoc
 import { avatarHTML, wantAvatars, onAvatars, openAvatarBuilder } from '../pinochle/js/avatar.js';
 import * as P from './pet.js';
 import { petSVG, eggSVG } from './draw.js';
+import { ROOMS } from './rooms.js';
 
 const DEMO = new URLSearchParams(location.search).has('demo');
 const TZ = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch { return 'UTC'; } })();
@@ -191,27 +192,24 @@ function chomp() {
 // ───────── drawing the screen ─────────
 const set = (id, html) => { const el = $(id); if (el._html !== html) { el._html = html; el.innerHTML = html; } };
 const isNight = () => { const h = new Date(now()).getHours(); return h >= 20 || h < 7; };
-const ROOMS = {
-  home: [['🪴', 8, 72, 9], ['🧸', 88, 74, 8], ['🖼️', 80, 26, 8], ['💡', 50, 6, 5]],
-  garden: [['🌳', 10, 40, 24], ['🌻', 86, 66, 11], ['🌷', 8, 80, 8], ['🌷', 94, 84, 7], ['🦋', 76, 26, 6], ['☁️', 40, 14, 10], ['☁️', 66, 10, 8]],
-  beach: [['🌴', 10, 46, 22], ['⛱️', 88, 64, 14], ['🐚', 22, 88, 6], ['🦀', 80, 88, 7], ['☀️', 86, 12, 10], ['⛵', 40, 62, 7]],
-  snow: [['🌲', 9, 50, 20], ['⛄', 88, 64, 14], ['🌲', 26, 58, 12], ['🏔️', 66, 54, 18]],
-  candy: [['🍭', 8, 60, 16], ['🧁', 90, 76, 9], ['🍬', 16, 86, 6], ['🍩', 82, 30, 9], ['☁️', 40, 14, 10], ['🍦', 88, 58, 9]],
-  space: [['🪐', 14, 22, 14], ['🌙', 86, 14, 10], ['🚀', 84, 50, 11], ['⭐', 34, 12, 5], ['👽', 10, 76, 8], ['🛸', 60, 24, 7]],
-};
 function roomHTML(room, sleeping) {
-  const r = ROOMS[room] ? room : 'home';
+  const r = ROOMS[room] || ROOMS.home;
   const night = isNight();
-  let h = `<div class="room room-${r} ${night ? 'night' : ''} ${sleeping ? 'sleeping' : ''}"><div class="wall"></div><div class="floor"></div>`;
-  if (r === 'home') h += `<div class="win">${night ? '🌙' : '☀️'}</div><div class="rug"></div>`;
-  h += (ROOMS[r]).map(([e, x, y, s]) => `<div class="deco" style="left:${x}%;top:${y}%;font-size:${s}vmin">${e}</div>`).join('');
-  if (r === 'snow') for (let i = 0; i < 12; i++) h += `<div class="flake" style="left:${(i * 37) % 100}%;animation-duration:${6 + (i % 5)}s;animation-delay:-${i * 0.9}s">❄</div>`;
-  if (night && r !== 'home' && r !== 'space') h += '<div class="deco" style="left:86%;top:12%;font-size:9vmin">🌙</div>';
+  let h = `<div class="room ${night ? 'night' : ''} ${sleeping ? 'sleeping' : ''}"><div class="wall" style="background:${r.wall}"></div><div class="floor" style="background:${r.floor}"></div>`;
+  if (r.window) h += `<div class="win">${night ? '🌙' : '☀️'}</div>`;
+  if (r.rug) h += `<div class="rug" style="background:${r.rug}"></div>`;
+  if (r.sun) h += `<div class="deco" style="left:88%;top:12%;font-size:10vmin">${night ? '🌙' : '☀️'}</div>`;
+  h += r.deco.map(([e, x, y, sz]) => `<div class="deco" style="left:${x}%;top:${y}%;font-size:${sz}vmin">${e}</div>`).join('');
+  const fx = { snow: '❄', leaves: '🍂', bubbles: '🫧' }[r.fx];
+  if (fx) for (let i = 0; i < 12; i++) h += `<div class="flake ${r.fx === 'bubbles' ? 'up' : ''}" style="left:${(i * 37) % 100}%;animation-duration:${6 + (i % 5)}s;animation-delay:-${i * 0.9}s">${fx}</div>`;
+  if (r.fx === 'stars') for (let i = 0; i < 10; i++) h += `<div class="twinkle" style="left:${(i * 41 + 7) % 100}%;top:${(i * 23) % 60}%;animation-delay:-${i * 0.4}s">✦</div>`;
+  if (r.fx === 'disco') h += '<div class="disco"></div>';
   return h + '<div class="dim"></div></div>';
 }
 
 function speechFor(p) {
   if (!p.hatched_at) return S.eggTaps ? ['Keep tapping! 🥚', 'Almost…!', 'It’s wiggling!', 'One more!'][Math.min(S.eggTaps - 1, 3)] : 'Tap the egg to hatch it! 🥚';
+  if (p.paused_at) return '⏸️ Paused! I’m having a long, cozy rest. See you soon! 💤';
   if (p.sick) return 'I have a tummy ache… 🤒 Can I have medicine? 💊';
   if (p.sleeping) return p.energy >= 100 ? 'Zzz… (tap ☀️ to wake me up)' : 'Zzz…';
   const low = P.NEEDS.map((n) => [n, p[n]]).sort((a, b) => a[1] - b[1])[0];
@@ -230,7 +228,7 @@ function renderPet() {
   let mood = P.mood(p);
   if (Date.now() < S.joyUntil && mood !== 'sick' && mood !== 'egg') mood = 'joy';
   box.className = mood === 'joy' ? 'joy' : mood;
-  set('petBox', st.id === 'egg' ? eggSVG(p.look, Math.min(S.eggTaps, 4)) : petSVG({ look: p.look, stage: st.id, mood, hat: p.hat, open: mouthOpen }));
+  set('petBox', st.id === 'egg' ? eggSVG(p.look, Math.min(S.eggTaps, 4)) : petSVG({ look: p.look, stage: st.id, mood, hat: p.hat, extra: p.extra, open: mouthOpen }));
 }
 
 function metersHTML(p) {
@@ -238,9 +236,10 @@ function metersHTML(p) {
   const icons = { food: '🍎', fun: '🎾', clean: '🛁', energy: '💤' };
   let h = P.NEEDS.map((n) => `<div class="meter" title="${n}"><b>${icons[n]}</b><div class="mbar"><i style="width:${Math.max(3, p[n])}%;background:${col(p[n])}"></i></div></div>`).join('');
   if (S.screen === 'room') {
-    if (p.sick) h += '<div class="allset warn">🤒 Tummy ache! Give medicine 💊</div>';
-    else if (Math.min(p.food, p.fun, p.clean) >= 90) h += '<div class="allset">✅ All set! Your pet is happy for 2 days.</div>';
-    else if (P.hoursLeft(p) < 24) h += '<div class="allset warn">⏰ Your pet needs you today</div>';
+    if (p.paused_at) h += '<div class="allset">⏸️ Paused. Nothing changes until you come back.</div>';
+    else if (p.sick) h += '<div class="allset warn">🤒 Tummy ache! Give medicine 💊</div>';
+    else if (Math.min(p.food, p.fun, p.clean) >= 90) h += '<div class="allset">✅ All set until tomorrow! Going away? Tap ⏸️ Pause.</div>';
+    else if (P.hoursLeft(p) < 10) h += '<div class="allset warn">⏰ Your pet needs you soon!</div>';
   }
   return h;
 }
@@ -252,6 +251,7 @@ function actionsHTML(p) {
       ${v.owner === meId() ? '' : `<button class="act love" data-a="heart" ${v.sent_today ? 'disabled' : ''}>❤️<span>${v.sent_today ? 'Sent today!' : 'Send love'}</span></button>`}`;
   }
   if (S.screen !== 'room') return '';
+  if (p.paused_at) return '<button class="act big" data-a="unpause">▶️<span>I’m back!</span></button><button class="act" data-a="shop">🛍️<span>Shop</span></button>';
   const off = p.sick ? 'off' : '';
   const sleepBtn = p.sleeping ? '<button class="act" data-a="wake">☀️<span>Wake up</span></button>' : `<button class="act ${off}" data-a="sleep">💤<span>Sleep</span></button>`;
   return (p.sick ? '<button class="act big" data-a="medicine">💊<span>Medicine</span></button>' : '')
@@ -259,7 +259,8 @@ function actionsHTML(p) {
     <button class="act ${off}" data-a="playMenu">🎾<span>Play</span></button>
     <button class="act ${off}" data-a="clean">🛁<span>Bath</span></button>
     ${sleepBtn}
-    <button class="act" data-a="shop">🛍️<span>Shop</span></button>`;
+    <button class="act" data-a="shop">🛍️<span>Shop</span></button>
+    ${p.sick ? '' : '<button class="act" data-a="pauseAsk">⏸️<span>Pause</span></button>'}`;
 }
 
 const POOP_SPOTS = [[24, 80], [70, 86], [36, 90]];
@@ -268,8 +269,9 @@ function extrasHTML(p) {
   let h = '';
   const n = (p.clean < 70) + (p.clean < 45) + (p.clean < 20);
   for (let i = 0; i < n; i++) h += `<button class="poop" data-a="clean" style="left:${POOP_SPOTS[i][0]}%;top:${POOP_SPOTS[i][1]}%" aria-label="Clean up">💩</button>`;
-  if (p.gift_day !== today()) h += '<button class="giftbox" data-a="gift" style="right:5%;top:30%" aria-label="Open present">🎁</button>';
-  if (p.sleeping) h += '<div class="zzz" style="left:56%;top:26%">Z</div><div class="zzz" style="left:60%;top:24%;animation-delay:1s">z</div><div class="zzz" style="left:58%;top:28%;animation-delay:2s">Z</div>';
+  if (p.gift_day !== today() && !p.paused_at) h += '<button class="giftbox" data-a="gift" style="right:5%;top:30%" aria-label="Open present">🎁</button>';
+  if (p.paused_at) h += '<div class="pausebadge">⏸️</div>';
+  if (p.sleeping || p.paused_at) h += '<div class="zzz" style="left:56%;top:26%">Z</div><div class="zzz" style="left:60%;top:24%;animation-delay:1s">z</div><div class="zzz" style="left:58%;top:28%;animation-delay:2s">Z</div>';
   return h;
 }
 
@@ -288,7 +290,7 @@ function render() {
   $('coins').textContent = inGame && p && S.screen !== 'visit' ? `🪙 ${p.coins}` : '';
   $('famBtn').hidden = !(inGame && (DEMO || account.user));
   const shown = S.screen === 'visit' ? S.visit : p;
-  set('room', inGame && shown ? roomHTML(shown.room, shown.sleeping) : '');
+  set('room', inGame && shown ? roomHTML(shown.room, shown.sleeping || !!shown.paused_at) : '');
   set('extras', inGame && p ? extrasHTML(p) : '');
   renderPet();
   $('speech').textContent = S.screen === 'visit' ? visitSpeech() : inGame && p ? speechFor(p) : '';
@@ -296,7 +298,7 @@ function render() {
   set('actions', inGame && shown ? actionsHTML(shown) : '');
   set('page', pageHTML());
 }
-const visitSpeech = () => (S.visit.sick ? 'I don’t feel so good… 🤒' : S.visit.sleeping ? 'Zzz…' : S.visit.sent_today ? 'Thank you for the love! 💖' : `Hi! I’m ${S.visit.name}! 👋`);
+const visitSpeech = () => (S.visit.paused_at ? '⏸️ I’m paused while my owner is away. 💤' : S.visit.sick ? 'I don’t feel so good… 🤒' : S.visit.sleeping ? 'Zzz…' : S.visit.sent_today ? 'Thank you for the love! 💖' : `Hi! I’m ${S.visit.name}! 👋`);
 
 // Full pages: loading, sign-in, setup problems, and making a new pet.
 function pageHTML() {
@@ -378,19 +380,25 @@ function playSheet() {
     <p class="soft" style="font-size:16px">${left ? `You can win up to <b>${left} 🪙</b> more today.` : 'No more coins today, but playing still makes your pet happy! 💖'}</p>
     <div class="row"><button class="btn gray" data-a="close">Close</button></div>`);
 }
+const SHOP_TABS = [['hat', '🎩 Hats'], ['extra', '👓 Extras'], ['room', '🏠 Rooms']];
 function shopSheet() {
   const p = live();
   const tab = S.shopTab;
   const items = P.CATALOG.filter((c) => c.kind === tab);
-  const cards = (tab === 'room' ? [{ id: 'home', kind: 'room', emoji: '🏠', name: 'My room', price: 0 }, ...items] : [{ id: '', kind: 'hat', emoji: '🙂', name: 'Nothing', price: 0 }, ...items]).map((c) => {
+  const none = { hat: { id: '', emoji: '🙂', name: 'No hat' }, extra: { id: '', emoji: '🙂', name: 'No extra' }, room: { id: 'home', emoji: '🏠', name: 'My room' } }[tab];
+  const cur = tab === 'hat' ? p.hat || '' : tab === 'extra' ? p.extra || '' : p.room || 'home';
+  const cards = [{ ...none, price: 0 }, ...items].map((c) => {
     const owned = c.price === 0 || p.items.includes(c.id);
-    const using = tab === 'hat' ? p.hat === c.id : p.room === c.id;
+    const using = cur === c.id;
+    const label = using ? (tab === 'room' ? 'Here now' : 'Wearing') : owned ? (tab === 'room' ? 'Go' : c.id ? 'Wear' : 'Take off') : `🪙 ${c.price}`;
     return `<button class="card ${using ? 'on' : owned ? 'owned' : ''}" data-a="shopItem" data-v="${c.id}">
-      <span class="e">${c.emoji}</span>${esc(c.name)}<span class="price">${using ? (tab === 'hat' ? 'Wearing' : 'Here now') : owned ? (tab === 'hat' ? 'Wear' : 'Go') : `🪙 ${c.price}`}</span></button>`;
+      <span class="e">${c.emoji}</span>${esc(c.name)}<span class="price">${label}</span></button>`;
   }).join('');
+  const owned = P.CATALOG.filter((c) => c.kind === tab && p.items.includes(c.id)).length;
   openSheet('shop', `<h2>🛍️ Shop</h2>
-    <div class="tabs"><button class="tab ${tab === 'hat' ? 'on' : ''}" data-a="shopTab" data-v="hat">🎩 Hats</button><button class="tab ${tab === 'room' ? 'on' : ''}" data-a="shopTab" data-v="room">🏠 Rooms</button></div>
-    <p>You have <b>🪙 ${p.coins}</b></p>
+    <div class="tabs">${SHOP_TABS.map(([k, l]) => `<button class="tab ${tab === k ? 'on' : ''}" data-a="shopTab" data-v="${k}">${l}</button>`).join('')}</div>
+    <p>You have <b>🪙 ${p.coins}</b> · <span class="soft">${owned} of ${items.length} collected</span></p>
+    ${tab === 'extra' ? '<p class="soft" style="font-size:16px">Extras go with a hat: glasses, scarves, necklaces and more!</p>' : ''}
     <div class="grid">${cards}</div>
     <p class="soft" style="font-size:16px">Earn coins from games and the daily 🎁 present.</p>
     <div class="row"><button class="btn gray" data-a="close">Close</button></div>`);
@@ -426,7 +434,7 @@ function bookSheet() {
   const prog = nx ? Math.round((100 * (p.care_days - st.from)) / (nx.from - st.from)) : 100;
   const owned = p.items.map((id) => P.item(id)?.emoji).filter(Boolean).join(' ');
   openSheet('book', `<h2>📖 ${esc(p.name)}’s book</h2>
-    <div class="preview">${petSVG({ look: p.look, stage: st.id, mood: 'happy', hat: p.hat })}</div>
+    <div class="preview">${petSVG({ look: p.look, stage: st.id, mood: 'happy', hat: p.hat, extra: p.extra })}</div>
     <p><b>${st.name}</b> · hatched ${esc(born)}</p>
     ${nx ? `<div class="grow"><i style="width:${prog}%"></i></div><p class="soft">${nx.from - p.care_days} more day${nx.from - p.care_days === 1 ? '' : 's'} of looking after ${esc(p.name)} to grow into a <b>${nx.name}</b>!</p>` : '<p>🎉 All grown up!</p>'}
     <div class="stats">
@@ -443,12 +451,13 @@ function bookSheet() {
 function helpSheet() {
   openSheet('help', `<h2>❓ How it works</h2><div class="help"><ul>
     <li>👋 <b>Visit once a day.</b> Fill up the 4 bars: 🍎 food, 🎾 fun, 🛁 clean and 💤 sleep.</li>
-    <li>⏳ <b>Full bars last 2 whole days.</b> If you miss a day, that’s OK!</li>
-    <li>💤 <b>Tuck your pet in</b> before you go and it lasts even longer. A tired pet falls asleep by itself.</li>
+    <li>⏳ <b>Full bars last 30 hours</b>, so one visit a day is plenty.</li>
+    <li>⏸️ <b>Going away?</b> Tap <b>Pause</b> before you go. Nothing changes until you tap ▶️ <b>I’m back!</b>, and your streak is safe.</li>
+    <li>💤 <b>Tuck your pet in</b> and its bars go down slower. A tired pet falls asleep by itself.</li>
     <li>🤒 If a bar runs all the way out, your pet gets a <b>tummy ache</b>. Give it 💊 medicine and it feels better. It never runs away.</li>
     <li>🌱 <b>It grows up</b> on days you look after it: Kid after 3 days, Big kid after 7, Grown-up after 14.</li>
-    <li>🔥 <b>Streak:</b> days in a row you visited. Skipping one day doesn’t break it.</li>
-    <li>🎁 <b>A present every day.</b> 🫧 Games win coins too. Spend them on 🍪 treats, 🎩 hats and 🏖️ rooms.</li>
+    <li>🔥 <b>Streak:</b> days in a row you visited. Paused days don’t count against it.</li>
+    <li>🎁 <b>A present every day.</b> 🫧 Games win coins too. Spend them on 🍪 treats, 🎩 hats, 👓 extras and 🏖️ rooms. There are over 100 things to collect!</li>
     <li>👨‍👩‍👧 <b>Family pets:</b> visit everyone’s pets and send ❤️ once a day.</li>
   </ul></div><div class="row"><button class="btn" data-a="close">Got it!</button></div>`);
 }
@@ -475,9 +484,9 @@ function drawFamily() {
   const rows = S.family.map((f, i) => {
     const p = P.settle(f, t), st = P.stageOf(p), m = P.mood(p);
     const mine = f.owner === meId();
-    const face = { egg: '🥚', sick: '🤒', sleeping: '😴', sad: '😢', okay: '🙂', happy: '😄' }[m];
+    const face = p.paused_at ? '⏸️' : { egg: '🥚', sick: '🤒', sleeping: '😴', sad: '😢', okay: '🙂', happy: '😄' }[m];
     return `<button class="fam" data-a="visit" data-v="${i}">
-      <span class="mini">${st.id === 'egg' ? eggSVG(p.look) : petSVG({ look: p.look, stage: st.id, mood: m === 'sad' ? 'okay' : m, hat: p.hat })}</span>
+      <span class="mini">${st.id === 'egg' ? eggSVG(p.look) : petSVG({ look: p.look, stage: st.id, mood: m === 'sad' ? 'okay' : m, hat: p.hat, extra: p.extra })}</span>
       <span class="who"><b>${esc(p.name)} ${face}</b><span>${avatarHTML(f.owner, '🙂', '26px')} ${esc(f.owner_name)}${mine ? ' (you)' : ''}</span><span>${st.name}${p.hatched_at ? ` · 🔥 ${p.streak} · ❤️ ${p.hearts_got}` : ''}</span></span>
       <span class="go">${mine ? '🏠' : f.sent_today ? '💖' : '➡️'}</span></button>`;
   }).join('') || '<p class="soft">No pets yet. Tell your family to make one!</p>';
@@ -488,7 +497,7 @@ function showGrew(stageId) {
   const p = live(), st = P.STAGES.find((s) => s.id === stageId);
   confetti(); sfx.yay();
   openSheet('grew', `<h2>🎉 ${esc(p.name)} grew up!</h2>
-    <div class="preview">${petSVG({ look: p.look, stage: stageId, mood: 'joy', hat: p.hat })}</div>
+    <div class="preview">${petSVG({ look: p.look, stage: stageId, mood: 'joy', hat: p.hat, extra: p.extra })}</div>
     <p style="font-size:24px">Now a <b>${st.name}</b>! Thanks for looking after ${esc(p.name)} so well.</p>
     <div class="row"><button class="btn go" data-a="close">Yay! 🎉</button></div>`);
 }
@@ -526,7 +535,7 @@ async function tapEgg() {
     <div class="preview">${petSVG({ look: p.look, stage: 'baby', mood: 'joy' })}</div>
     <p>Come back <b>once a day</b> to fill up the 4 bars:</p>
     <p style="font-size:24px">🍎 Food · 🎾 Fun · 🛁 Clean · 💤 Sleep</p>
-    <p class="soft">Full bars last 2 whole days. Missing a day is OK!</p>
+    <p class="soft">Full bars last until tomorrow. Going away? Tap ⏸️ Pause.</p>
     <div class="row"><button class="btn go" data-a="close">Let’s go! 🐾</button></div>`), 1200);
 }
 
@@ -554,7 +563,7 @@ async function finishGame(score, msg) {
   if (G?.raf) cancelAnimationFrame(G.raf);
   const p = live();
   $('game').innerHTML = `<div class="gmid"><h2>${msg}</h2>
-    <div class="gpet">${petSVG({ look: p.look, stage: P.stageOf(p).id, mood: 'joy', hat: p.hat })}</div>
+    <div class="gpet">${petSVG({ look: p.look, stage: P.stageOf(p).id, mood: 'joy', hat: p.hat, extra: p.extra })}</div>
     <p style="font-size:26px;font-weight:900">${shown ? `+${shown} 🪙` : 'No more coins today, but so much fun!'} · 🎾 Fun up!</p>
     <button class="btn go" data-a="gameDone">Yay! 🎉</button></div>`;
   sfx.yay(); confetti(40);
@@ -617,7 +626,7 @@ function drawWhich(gaze, note) {
   const p = live();
   $('game').innerHTML = `<div class="ghud"><span class="pill">👀 ${Math.min(G.round + 1, 5)} / 5</span><span class="pill">⭐ ${G.right}</span><button class="icon" data-a="quitGame" aria-label="Stop">✖️</button></div>
     <div class="gmid"><h2>${note || `Which way will ${esc(p.name)} look?`}</h2>
-    <div class="gpet">${petSVG({ look: p.look, stage: P.stageOf(p).id, mood: note && note.startsWith('Yes') ? 'joy' : 'happy', hat: p.hat, gaze })}</div>
+    <div class="gpet">${petSVG({ look: p.look, stage: P.stageOf(p).id, mood: note && note.startsWith('Yes') ? 'joy' : 'happy', hat: p.hat, extra: p.extra, gaze })}</div>
     <div class="lr"><button data-a="which" data-v="left" ${G.waiting ? 'disabled' : ''}>⬅️</button><button data-a="which" data-v="right" ${G.waiting ? 'disabled' : ''}>➡️</button></div></div>`;
 }
 function guessWhich(dir) {
@@ -705,6 +714,16 @@ async function onAction(a, v, el) {
     }
     case 'sleep': if (p.sick) return nudgeSick(); if (await act('sleep')) { sfx.snore(); toast('Night night! 💤 A sleeping pet is happy for even longer.'); } return;
     case 'wake': if (await act('wake')) { sfx.yay(); joy(); } return;
+    case 'pauseAsk':
+      if (p.sick) return nudgeSick();
+      openSheet('pause', `<h2>⏸️ Going away?</h2>
+        <div class="preview">${petSVG({ look: p.look, stage: P.stageOf(p).id, mood: 'sleeping', hat: p.hat, extra: p.extra })}</div>
+        <p style="font-size:21px">Pause ${esc(p.name)} while you’re away. <b>Nothing changes</b> until you come back and tap ▶️ <b>I’m back!</b></p>
+        <p class="soft">Your streak stays safe. Fill up the bars first so ${esc(p.name)} is happy when you’re back!</p>
+        <div class="row"><button class="btn gray" data-a="close">Not now</button><button class="btn go" data-a="pause">⏸️ Pause</button></div>`);
+      return;
+    case 'pause': closeSheet(); if (await act('pause')) { sfx.snore(); toast(`${p.name} is paused. See you soon! 👋`); } return;
+    case 'unpause': if (await act('unpause')) { sfx.yay(); confetti(40); joy(2000); toast('Welcome back! 🎉'); } return;
     case 'medicine': if (await act('medicine')) { sfx.yay(); confetti(30); joy(2000); toast('All better! 💖'); } return;
     case 'gift': {
       const r = await act('gift');
@@ -722,15 +741,15 @@ async function onAction(a, v, el) {
       const tab = S.shopTab;
       const owned = v === '' || v === 'home' || p.items.includes(v);
       if (!owned) { confirmBuy(v); return; }
-      const r = await act(tab === 'hat' ? 'wear' : 'room', v, { quiet: true });
-      if (r) { sfx.pop(); if (tab === 'hat') joy(); }
+      const r = tab === 'room' ? await act('room', v, { quiet: true }) : v ? await act('wear', v, { quiet: true }) : await act('unwear', tab, { quiet: true });
+      if (r) { sfx.pop(); if (tab !== 'room') joy(); }
       shopSheet(); return;
     }
     case 'buy': {
       const r = await act('buy', v);
       if (r) {
         const c = P.item(v); sfx.yay(); confetti(30);
-        await act(c.kind === 'hat' ? 'wear' : 'room', v, { quiet: true });
+        await act(c.kind === 'room' ? 'room' : 'wear', v, { quiet: true });
         closeSheet(); joy(); toast(`${c.emoji} ${c.name}! ✨`);
       }
       return;

@@ -7,7 +7,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#ff8fab">
 <title>Pocket Pet</title>
-<meta name="claude:search" content="Pocket Pet is a virtual pet game for kids (like a Tamagotchi) on iPad or the web, played with a family account (name and PIN, shared with Pinochle and the other family games). Each person designs their own pet (shape: blob, kitty, bunny, bear, dino or octopus; color; pattern; eyes), gets an egg, taps it to hatch, and looks after it by visiting once a day. The pet has four needs: food (free dinner, or treats bought with coins), fun (petting and two mini-games, Bubble Pop and Which Way?, that earn coins), clean (bath, or tap the poops) and sleep (tuck it in; a tired pet falls asleep by itself). Every need lasts 48 hours from full, so nothing bad happens within two days of looking after it, and a tucked-in pet lasts four days. If a need runs out the pet gets a tummy ache and needs medicine; it never dies or runs away. The pet lives on the server (Supabase), so it keeps going between visits and works on any device, and the server keeps time so changing the clock doesn't cheat. It grows from baby to kid, big kid and grown-up by days looked after (3, 7 and 14 days), shows a care streak (missing one day doesn't break it), has a daily present with coins and sometimes a hat, and a shop of hats and rooms (garden, beach, snowy hill, candy land, outer space). The Family page shows everyone's pets; you can visit them and send a heart once a day to cheer them up.">
+<meta name="claude:search" content="Pocket Pet is a virtual pet game for kids (like a Tamagotchi) on iPad or the web, played with a family account (name and PIN, shared with Pinochle and the other family games). Each person designs their own pet (shape: blob, kitty, bunny, bear, dino or octopus; 20 colors; 8 patterns; eyes), gets an egg, taps it to hatch, and looks after it by visiting once a day. The pet has four needs: food (free dinner, or 30 kinds of treats bought with coins), fun (petting and two mini-games, Bubble Pop and Which Way?, that earn coins; one game fills fun), clean (bath, or tap the poops) and sleep (tuck it in; a tired pet falls asleep by itself). Every need lasts 30 hours from full, so one visit a day is always enough. A Pause button freezes the pet while the child is away (nothing changes and the streak is safe) until they tap I'm back. If a need runs out the pet gets a tummy ache and needs medicine; it never dies or runs away. The pet lives on the server (Supabase), so it keeps going between visits and works on any device, and the server keeps time so changing the clock doesn't cheat. It grows from baby to kid, big kid and grown-up by days looked after (3, 7 and 14 days), shows a care streak, has a daily present with coins and sometimes a free item, and a shop with 55 hats, 20 extras worn with a hat (glasses, mustache, scarves, necklaces), 25 rooms (garden, beach, castle, under the sea, outer space, disco and more) and 30 treats. The Family page shows everyone's pets; you can visit them and send a heart once a day to cheer them up.">
 <link rel="icon" href="../icon-512.png">
 <link rel="apple-touch-icon" href="../icon-512.png">
 <style>
@@ -37,19 +37,7 @@ header{display:flex;align-items:center;gap:8px;padding:8px 10px;background:var(-
 .deco{position:absolute;line-height:1;transform:translate(-50%,-50%);pointer-events:none}
 .win{position:absolute;left:8%;top:10%;width:min(22vw,170px);aspect-ratio:1.1;border:8px solid #fff;border-radius:14px;background:linear-gradient(#74c0fc,#d0ebff);box-shadow:0 4px 0 rgba(0,0,0,.1);overflow:hidden;display:grid;place-items:center;font-size:min(7vw,52px)}
 .win::after{content:"";position:absolute;left:50%;top:0;bottom:0;width:6px;background:#fff;transform:translateX(-50%)}
-.room-home .wall{background:#ffe8cc radial-gradient(circle,#ffd8a8 3px,transparent 4px) 0 0/34px 34px}
-.room-home .floor{background:repeating-linear-gradient(90deg,#d4a373 0 70px,#c8956a 70px 74px)}
-.rug{position:absolute;left:50%;bottom:4%;width:min(56%,520px);height:16%;transform:translateX(-50%);border-radius:50%;background:#b197fc;box-shadow:inset 0 0 0 10px #d0bfff}
-.room-garden .wall{background:linear-gradient(#a5d8ff,#e7f5ff)}
-.room-garden .floor{background:linear-gradient(#8ce99a,#51cf66)}
-.room-beach .wall{background:linear-gradient(#74c0fc 0 78%,#339af0 78%)}
-.room-beach .floor{background:linear-gradient(#ffec99,#ffd8a8)}
-.room-snow .wall{background:linear-gradient(#d0ebff,#f1f3f5)}
-.room-snow .floor{background:linear-gradient(#fff,#e9ecef)}
-.room-candy .wall{background:linear-gradient(#fcc2d7,#fff0f6)}
-.room-candy .floor{background:repeating-linear-gradient(45deg,#ff8fab 0 30px,#fff 30px 60px)}
-.room-space .wall{background:#1b1640 radial-gradient(circle,#fff 1.5px,transparent 2px) 0 0/60px 60px}
-.room-space .floor{background:linear-gradient(#9775fa,#5f3dc4)}
+.rug{position:absolute;left:50%;bottom:4%;width:min(56%,520px);height:16%;transform:translateX(-50%);border-radius:50%;background:#b197fc;box-shadow:inset 0 0 0 10px rgba(255,255,255,.35)}
 .night .wall{filter:brightness(.62) saturate(.8)}
 .night .floor{filter:brightness(.7)}
 .night .win{background:linear-gradient(#1b1640,#3b3486)}
@@ -57,6 +45,13 @@ header{display:flex;align-items:center;gap:8px;padding:8px 10px;background:var(-
 .sleeping .dim{opacity:.45}
 .flake{position:absolute;top:-5%;color:#fff;animation:fall linear infinite;font-size:20px;pointer-events:none}
 @keyframes fall{to{transform:translateY(110vh) rotate(360deg)}}
+.flake.up{top:auto;bottom:-5%;animation-name:floatbub}
+@keyframes floatbub{to{transform:translateY(-110vh)}}
+.twinkle{position:absolute;color:#fff;font-size:18px;animation:tw 2.4s ease-in-out infinite;pointer-events:none}
+@keyframes tw{50%{opacity:.15;transform:scale(.6)}}
+.disco{position:absolute;inset:0;background:conic-gradient(from 0deg at 50% 8%,rgba(255,105,180,.25),rgba(77,171,247,.25),rgba(255,212,59,.25),rgba(105,219,124,.25),rgba(255,105,180,.25));animation:spin 6s linear infinite;mix-blend-mode:screen;pointer-events:none}
+@keyframes spin{50%{filter:hue-rotate(180deg)}}
+.pausebadge{position:absolute;left:50%;top:22%;transform:translateX(-50%);font-size:clamp(40px,8vmin,70px);z-index:3;pointer-events:none;opacity:.9}
 /* the pet */
 #petBox{position:absolute;left:50%;bottom:3%;width:min(62%,54vh,440px);aspect-ratio:240/250;transform:translateX(-50%);cursor:pointer;z-index:2}
 #petBox .petsvg{width:100%;height:100%;display:block;transform-origin:50% 92%;animation:idle 2.6s ease-in-out infinite}
@@ -184,7 +179,8 @@ header{display:flex;align-items:center;gap:8px;padding:8px 10px;background:var(-
   .pill{font-size:16px;padding:5px 9px}
   .act{min-height:74px;font-size:30px}
   .act span{font-size:14px}
-  #actions{gap:6px}
+  #actions{gap:5px;padding:8px 6px 10px}
+  .act{min-width:0}
   .meter{min-width:44%}
   .meter b{font-size:24px}
   .menu{grid-template-columns:1fr}

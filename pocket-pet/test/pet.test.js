@@ -15,29 +15,29 @@ const T0 = Date.parse('2026-12-15T15:00:00Z');
 const hatched = () => P.act(P.createPet('me', 'Fluffy', { shape: 'kitty', color: 3 }, T0, 'UTC'), 'hatch', '', T0, 'UTC').pet;
 const err = (f) => { try { f(); } catch (e) { return e.message; } return null; };
 
-// ---------------------------------------------------------------- the 48-hour promise
-test('a cared-for pet is fine for 48 hours', () => {
+// ---------------------------------------------------------------- the 30-hour promise
+test('a cared-for pet is fine for 30 hours', () => {
   const p = hatched();
-  const a = P.settle(p, T0 + 47.99 * H);
+  const a = P.settle(p, T0 + 29.99 * H);
   assert.equal(a.sick, false);
-  assert.ok(P.hoursLeft(P.settle(p, T0)) >= 47.99);
-  const b = P.settle(p, T0 + 48.01 * H);
+  assert.ok(P.hoursLeft(P.settle(p, T0)) >= 29.99);
+  const b = P.settle(p, T0 + 30.01 * H);
   assert.equal(b.sick, true);
   assert.equal(b.streak, 0);
 });
-test('a tucked-in pet lasts 96 hours', () => {
+test('a tucked-in pet lasts 60 hours', () => {
   const p = P.act(hatched(), 'sleep', '', T0, 'UTC').pet;
-  assert.equal(P.settle(p, T0 + 95.9 * H).sick, false);
-  assert.equal(P.settle(p, T0 + 96.1 * H).sick, true);
+  assert.equal(P.settle(p, T0 + 59.9 * H).sick, false);
+  assert.equal(P.settle(p, T0 + 60.1 * H).sick, true);
   assert.equal(P.settle(p, T0 + 2 * H).energy, 100);
 });
 test('a tired pet falls asleep by itself instead of getting sick', () => {
   let p = hatched();
   p.fun = 100; p.food = 100; p.clean = 100; p.energy = 10; // awake, nearly out of energy
-  const a = P.settle(p, T0 + 4.8 * H + 0.5 * H);            // 4.8 h to run out, then half an hour of sleep
+  const a = P.settle(p, T0 + 3 * H + 0.5 * H);              // 3 h to run out, then half an hour of sleep
   assert.equal(a.sleeping, true); assert.equal(a.sick, false);
   assert.ok(Math.abs(a.energy - 50) < 1e-6);
-  assert.ok(Math.abs(a.food - (100 - 10 - 0.5 * (100 / 48) * 0.5)) < 1e-6);
+  assert.ok(Math.abs(a.food - (100 - 10 - 0.5 * (100 / 30) * 0.5)) < 1e-6);
 });
 test('care only ever makes needs go up', () => {
   for (const [a, arg] of [['feed', 'meal'], ['play', '20'], ['pet', ''], ['clean', ''], ['sleep', ''], ['feed', 'cookie']]) {
@@ -73,12 +73,31 @@ test('growing up goes by days looked after', () => {
 });
 test('one missed day keeps the streak, two missed days restart it', () => {
   let p = P.act(hatched(), 'sleep', '', T0, 'UTC').pet;
-  p = P.act(p, 'pet', '', T0 + 48 * H, 'UTC').pet; // skipped a day
-  assert.equal(p.streak, 2);
-  for (const [a, arg] of [['wake'], ['feed', 'meal'], ['clean'], ['play', '0'], ['sleep']]) p = P.act(p, a, arg, T0 + 48 * H, 'UTC').pet;
-  p = P.act(p, 'pet', '', T0 + 48 * H + 72 * H, 'UTC').pet; // skipped two days (still asleep, so not sick)
+  p = P.act(p, 'pet', '', T0 + 48 * H, 'UTC').pet; // skipped a day (tucked in, so not sick)
   assert.equal(p.sick, false);
-  assert.equal(p.streak, 1); assert.equal(p.best_streak, 2); assert.equal(p.care_days, 3);
+  assert.equal(p.streak, 2);
+  p = P.act(p, 'pet', '', T0 + 48 * H + 72 * H, 'UTC').pet; // skipped two days: sick, and the streak starts again
+  assert.equal(p.sick, true); assert.equal(p.streak, 0); assert.equal(p.best_streak, 2);
+});
+test('pause freezes everything, and days away don\'t break the streak', () => {
+  let p = hatched();
+  for (const d of [1, 2]) { if (P.settle(p, T0 + d * 24 * H).sleeping) p = P.act(p, 'wake', '', T0 + d * 24 * H, 'UTC').pet; p = P.act(p, 'feed', 'meal', T0 + d * 24 * H, 'UTC').pet; p = P.act(p, 'play', '0', T0 + d * 24 * H, 'UTC').pet; p = P.act(p, 'clean', '', T0 + d * 24 * H, 'UTC').pet; }
+  assert.equal(p.streak, 3);
+  const before = P.settle(p, T0 + 50 * H);
+  p = P.act(p, 'pause', '', T0 + 50 * H, 'UTC').pet;
+  assert.match(err(() => P.act(p, 'feed', 'meal', T0 + 60 * H, 'UTC')), /paused/);
+  assert.match(err(() => P.act(p, 'pause', '', T0 + 60 * H, 'UTC')), /paused/);
+  const later = P.settle(p, T0 + 50 * H + 10 * 24 * H); // ten days away
+  assert.equal(later.sick, false); assert.equal(later.food, before.food); assert.equal(P.mood(later), 'sleeping');
+  assert.equal(P.hoursLeft(later), Infinity);
+  p = P.act(p, 'buy', 'cap', T0 + 100 * H, 'UTC').pet; // the shop still works
+  p = P.act(p, 'unpause', '', T0 + 50 * H + 10 * 24 * H, 'UTC').pet;
+  assert.equal(p.paused_at, null); assert.equal(p.sick, false); assert.ok(Math.abs(p.food - before.food) < 1e-9);
+  assert.equal(p.streak, 4, 'coming back continues the streak'); assert.equal(p.care_days, 4);
+  assert.match(err(() => P.act(p, 'unpause', '', T0 + 300 * H, 'UTC')), /Not paused/);
+  assert.ok(P.settle(p, T0 + 50 * H + 10 * 24 * H + 5 * H).food < before.food, 'time runs again');
+  const sick = P.settle(hatched(), T0 + 40 * H);
+  assert.match(err(() => P.act(sick, 'pause', '', T0 + 40 * H, 'UTC')), /medicine/);
 });
 test('sick pets need medicine, which fills everything', () => {
   let p = P.settle(hatched(), T0 + 60 * H);
@@ -114,8 +133,16 @@ test('shop, hats and rooms', () => {
   p = P.act(p, 'buy', 'cap', T0, 'UTC').pet;
   assert.equal(p.coins, 0);
   assert.match(err(() => P.act(p, 'buy', 'cap', T0, 'UTC')), /already/);
+  assert.ok(P.CATALOG.filter((c) => c.kind === 'hat' || c.kind === 'extra').length >= 60);
+  assert.ok(P.CATALOG.filter((c) => c.kind === 'room').length >= 25 && P.CATALOG.filter((c) => c.kind === 'treat').length >= 30);
   p = P.act(p, 'wear', 'cap', T0, 'UTC').pet; assert.equal(p.hat, 'cap');
   p = P.act(p, 'wear', '', T0, 'UTC').pet; assert.equal(p.hat, '');
+  p.coins = 100;
+  p = P.act(p, 'buy', 'glasses', T0, 'UTC').pet;
+  p = P.act(p, 'wear', 'cap', T0, 'UTC').pet; p = P.act(p, 'wear', 'glasses', T0, 'UTC').pet;
+  assert.equal(p.hat, 'cap'); assert.equal(p.extra, 'glasses'); // a hat and glasses together
+  p = P.act(p, 'unwear', 'extra', T0, 'UTC').pet; assert.equal(p.extra, ''); assert.equal(p.hat, 'cap');
+  p = P.act(p, 'unwear', 'hat', T0, 'UTC').pet; assert.equal(p.hat, '');
   assert.match(err(() => P.act(p, 'room', 'beach', T0, 'UTC')), /shop/);
   assert.match(err(() => P.act(p, 'buy', 'cookie', T0, 'UTC')), /shop/);
 });
@@ -127,6 +154,7 @@ test('time zones decide the day', () => {
 });
 test('looks and names are cleaned up', () => {
   assert.deepEqual(P.cleanLook({ shape: 'dragon', color: 99, pattern: 'spots', eyes: 1 }), { shape: 'blob', color: 0, pattern: 'spots', eyes: 'round' });
+  assert.deepEqual(P.cleanLook({ shape: 'octo', color: 19, pattern: 'socks', eyes: 'big' }), { shape: 'octo', color: 19, pattern: 'socks', eyes: 'big' });
   assert.equal(P.cleanName('  Mr   Wiggles the Great and Powerful '), 'Mr Wiggles the G');
   assert.match(err(() => P.cleanName('   ')), /name/);
 });
@@ -160,12 +188,13 @@ if (!pg) {
   // Pretend `h` hours went by: move every saved time back (whole days move the saved dates too).
   const travel = (h, uid = ME) => {
     const days = h % 24 === 0 ? `, last_care_day = last_care_day - ${h / 24}, gift_day = gift_day - ${h / 24}, play_day = play_day - ${h / 24}` : '';
-    run(`update pocket_pet_pets set updated_at = updated_at - interval '${h} hours', hatched_at = hatched_at - interval '${h} hours'${days} where owner = ${q(uid)}`);
+    run(`update pocket_pet_pets set updated_at = updated_at - interval '${h} hours', hatched_at = hatched_at - interval '${h} hours', paused_at = paused_at - interval '${h} hours'${days} where owner = ${q(uid)}`);
     if (h % 24 === 0) run(`update pocket_pet_hearts set day = day - ${h / 24}, at = at - interval '${h} hours'`);
   };
   const same = (a, b, what) => {
     for (const k of Object.keys(a)) {
       if (['updated_at', 'hatched_at', 'created_at', 'tz'].includes(k)) continue;
+      if (k === 'paused_at') { assert.equal(!!b[k], !!a[k], `${what}: paused`); if (a[k]) assert.ok(Math.abs(Date.parse(a[k]) - Date.parse(b[k])) < 5000); continue; }
       const x = a[k], y = b[k];
       if (typeof x === 'number') assert.ok(Math.abs(x - y) < 0.01, `${what}: ${k} js=${x} sql=${y}`);
       else assert.deepEqual(y, x, `${what}: ${k}`);
@@ -201,26 +230,31 @@ if (!pg) {
   step('hatch'); step('hatch');
   step('feed', 'meal');                 // full
   travel(10); step('feed', 'meal'); step('clean'); step('play', '0'); // everything full again
-  travel(47); assert.equal(asUser(ME, `select pocket_pet_get('UTC')`).ok.pet.sick, false);
-  travel(40); assert.equal(asUser(ME, `select pocket_pet_get('UTC')`).ok.pet.sick, true); // it napped by itself, so it lasted longer
+  travel(29); assert.equal(asUser(ME, `select pocket_pet_get('UTC')`).ok.pet.sick, false);
+  travel(30); assert.equal(asUser(ME, `select pocket_pet_get('UTC')`).ok.pet.sick, true); // it napped by itself, so it lasted longer
   step('feed', 'meal'); step('clean'); step('sleep'); step('pet'); step('medicine'); step('medicine');
-  step('sleep'); step('sleep'); travel(30); step('feed', 'meal'); step('play', '5'); step('clean'); step('wake'); step('wake');
+  step('sleep'); step('sleep'); travel(20); step('feed', 'meal'); step('play', '5'); step('clean'); step('wake'); step('wake');
   step('play', '99'); step('play', '50'); step('play', '50'); step('play', '50'); step('play', '-3'); step('play', 'x');
   travel(24); step('play', '7'); step('pet');
   step('buy', 'space'); step('buy', 'cookie'); step('buy', 'nope'); step('buy', 'cap'); step('buy', 'cap');
-  step('wear', 'crown'); step('wear', 'cap'); step('wear', 'garden'); step('wear', '');
+  step('wear', 'crown'); step('wear', 'cap'); step('wear', 'garden'); step('wear', ''); step('wear', 'cap');
+  step('unwear', 'extra'); step('unwear', 'hat');
   step('room', 'beach'); step('room', 'home'); step('room', 'cap');
   step('feed', 'cookie'); step('feed', 'cap'); step('feed', 'pizza');
   step('gift'); step('gift'); travel(24); step('gift');
-  step('style', '{"shape":"dino","color":7,"pattern":"spots","eyes":"lashes"}'); step('style', 'not json'); step('style', '[1]');
+  step('style', '{"shape":"dino","color":17,"pattern":"stars","eyes":"lashes"}'); step('style', 'not json'); step('style', '[1]');
   step('rename', ' Sir  Fluff '); step('rename', '   '); step('dance');
   // streaks across missed days, while tucked in so nothing gets sick
   assert.equal(row().sick, true, 'two days without care'); step('medicine');
   step('feed', 'meal'); step('clean'); step('play', '0'); step('sleep');
-  travel(48); step('pet'); step('wake'); step('feed', 'meal'); step('clean'); step('play', '0'); step('play', '0'); step('sleep');
-  travel(72); step('pet'); step('wake');
+  travel(48); step('pet'); step('wake'); step('feed', 'meal'); step('clean'); step('play', '0'); step('sleep');
+  travel(24); step('wake'); step('feed', 'meal'); step('clean'); step('play', '0');
+  // pause for a week away
+  step('unpause'); step('pause'); step('pause'); step('feed', 'meal'); step('buy', 'glasses'); step('wear', 'glasses');
+  travel(168); assert.equal(asUser(ME, `select pocket_pet_get('UTC')`).ok.pet.sick, false);
+  step('unpause'); step('unpause'); step('pet');
   const mine = row();
-  assert.equal(mine.sick, false); assert.equal(mine.streak, 1); assert.ok(mine.best_streak >= 2);
+  assert.equal(mine.sick, false); assert.equal(mine.paused_at, null); assert.equal(mine.extra, 'glasses'); assert.ok(mine.streak >= 3, `streak ${mine.streak}`);
 
   // family and hearts
   assert.match(asUser(GRAN, `select pocket_pet_send_heart(${q(ME)})`).ok.ok ? 'ok' : 'no', /ok/);
