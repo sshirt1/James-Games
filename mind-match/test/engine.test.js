@@ -90,4 +90,21 @@ t('duo: 2 players, one team, rounds only', () => {
   E.lockIn(S, 0, [d[0], d[1], d[2]]); E.reveal(S);
   assert.equal(S.phase, 'over'); assert.deepEqual(S.winners, [0]); assert.equal(S.round, 3);
 });
+
+t('words fit the deck: every word used has enough fitting pictures', () => {
+  global.window = {}; require('vm').runInThisContext(require('fs').readFileSync(__dirname + '/../cards.js', 'utf8'));
+  const cards = global.window.MM_CARDS, tags = Object.fromEntries(cards.map((c) => [c.id, c.t.split(' ')]));
+  assert.ok(cards.every((c) => c.t), 'every picture has themes');
+  const themes = new Set(Object.values(E.TOPIC_THEMES).flatMap((v) => v.split(' ')));
+  for (const c of cards) for (const t of c.t.split(' ')) assert.ok(themes.has(t), `${c.id}: unknown theme ${t}`);
+  for (let g = 0; g < 30; g++) {
+    const S = E.newGame({ players: P(2), mode: 'duo', picks: 3, bank: cards.map((c) => c.id), tags, seed: g, end: { type: 'rounds', value: 12 } });
+    assert.ok(S.topicPool.length >= 40, 'plenty of words per game: ' + S.topicPool.length);
+    for (const w of S.topicPool) {
+      const want = E.TOPIC_THEMES[w].split(' ');
+      assert.ok(S.deck.filter((id) => tags[id].some((t) => want.includes(t))).length >= E.MIN_FIT, w);
+    }
+    assert.ok(S.topicPool.includes(S.topic));
+  }
+});
 console.log(`${ok} checks passed`);

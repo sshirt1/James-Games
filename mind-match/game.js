@@ -24,8 +24,8 @@ const TARGETS = { teams: [10, 15, 20, 25], everyone: [10, 20, 30, 50] };
 const ROUNDS = [5, 8, 10, 12];
 // Host time limits, so nobody gets stuck: how long to pick, and how long the picks stay up before the next round.
 const PICK_TIMES = [[60, '1 min'], [120, '2 min'], [180, '3 min'], [0, '∞ None']];
-const NEXT_TIMES = [[0, '👆 Host taps'], [8, '8 s'], [15, '15 s'], [30, '30 s']];
-const TIME_DEFAULTS = { pickTime: 120, nextTime: 15 };
+const NEXT_TIMES = [[0, '👆 Host taps'], [20, '20 s'], [30, '30 s'], [60, '1 min']];
+const TIME_DEFAULTS = { pickTime: 120, nextTime: 30 };
 
 let S = null;            // the game (on a joined device: the host's copy, other picks hidden until the reveal)
 let mine = [];           // my picks so far, best first
@@ -33,7 +33,7 @@ let mineRound = 0;       // which round `mine` belongs to
 let ui = 'menu';         // screen on top: 'menu' | 'stats' | 'help' | 'topic' | 'confirmLeave' | null
 let uiBack = 'menu';
 let statsView = null;
-const cfg = Object.assign({ mode: 'teams', picks: 5, orderBonus: false, endType: 'points', endValue: 15, ...TIME_DEFAULTS }, loadJSON(CFG_KEY) || {});
+const cfg = Object.assign({ mode: 'teams', picks: 5, orderBonus: false, endType: 'points', endValue: 15, slow: true, ...TIME_DEFAULTS }, loadJSON(CFG_KEY) || {});
 for (const [k, opts] of [['pickTime', PICK_TIMES], ['nextTime', NEXT_TIMES]]) if (!opts.some((o) => o[0] === cfg[k])) cfg[k] = TIME_DEFAULTS[k];
 const form = { name: localStorage.getItem(NAME_KEY) || '', code: '', pin: '', signName: '', showSignIn: false, topic: '' };
 if (!localStorage.getItem(TOKEN_KEY)) localStorage.setItem(TOKEN_KEY, Math.random().toString(36).slice(2) + Date.now().toString(36));
@@ -104,7 +104,8 @@ function armTimer() {
   if (key === timerKey) return;
   timerKey = key;
   const secs = !S.timers ? 0 : S.phase === 'pick' ? S.timers.pick : S.phase === 'reveal' ? S.timers.next : 0;
-  S.deadline = secs ? Date.now() + secs * 1000 : 0;
+  // A one-by-one reveal gets its own time first, so the clock only counts once everything is showing.
+  S.deadline = secs ? Date.now() + secs * 1000 + (S.phase === 'reveal' ? revealTime() : 0) : 0;
 }
 // Time's up (checked twice a second on the host): show the picks of everyone who locked in, or start the next round.
 function timeUp() {
@@ -116,6 +117,16 @@ function timeUp() {
   } else if (S.phase === 'reveal') { if (!E.nextRound(S)) pump(); }
 }
 setInterval(() => { timeUp(); }, 500);
+// The countdown sits inside the word box and the reveal (the shared clock pill covered the word on phones).
+setInterval(() => {
+  for (const el of document.querySelectorAll('[data-clock]')) {
+    const left = until ? Math.max(0, Math.ceil((until - Date.now()) / 1000)) : 0;
+    const label = el.dataset.clock;
+    const txt = until ? `⏱️ ${label ? label + ' ' : ''}${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : '';
+    if (el.textContent !== txt) el.textContent = txt;
+    el.classList.toggle('low', !!until && left <= 10);
+  }
+}, 250);
 function pump() {
   if (isHost() && S) { armTimer(); until = S.deadline || 0; }
   save(); broadcast(); syncMine(); render(); ding(); maybeReport();
@@ -308,7 +319,7 @@ function renderHostTools() {
   tools.show(isHost() && !!(S || NET.lobby));
   tools.refresh();
   const label = S?.phase === 'pick' ? (iAmLocked() ? 'Picks show in' : 'Pick in') : 'Next round in';
-  tools.clock(S && S.phase !== 'over' && until ? until : 0, label, S?.phase === 'reveal');
+  tools.clock(0, label);   // Mind Match shows its own clock in the word box and the reveal (see [data-clock])
 }
 
 function startOnline() {
@@ -324,12 +335,13 @@ function startOnline() {
   try {
     S = E.newGame({
       players: L.map((x) => ({ name: x.name })), mode: c.mode, teams, picks: c.picks, orderBonus: c.orderBonus,
-      end: { type: c.endType, value: c.endValue }, bank: CARDS.map((x) => x.id),
+      end: { type: c.endType, value: c.endValue }, bank: CARDS.map((x) => x.id), tags: Object.fromEntries(CARDS.map((x) => [x.id, (x.t || '').split(' ')])),
     });
   } catch (e) { toast(e.message); return; }
   S.players.forEach((p, k) => Object.assign(p, { token: L[k].token, userId: L[k].userId, peerId: L[k].peerId, cam: L[k].cam, mic: L[k].mic, away: false }));
   S.online = { code: NET.code };
   S.timers = { pick: c.pickTime || 0, next: c.nextTime || 0 }; timerKey = '';
+  S.slow = c.slow !== false;
   localStorage.setItem(CFG_KEY, JSON.stringify(c));
   Object.assign(cfg, c);
   NET.lobby = null;
@@ -347,7 +359,7 @@ function backToLobby() {
 // What each device gets: no join tokens, no list of coming words, and no one else's picks until the reveal.
 function viewFor(seat) {
   const v = JSON.parse(JSON.stringify(S));
-  delete v.topicBag;
+  delete v.topicBag; delete v.topicPool;
   v.players.forEach((p) => { delete p.token; });
   if (v.phase === 'pick') v.picks = v.picks.map((p, k) => (k === seat ? p : []));
   v.timeLeft = S.deadline ? Math.max(0, S.deadline - Date.now()) : 0;
@@ -713,7 +725,7 @@ function renderBoard() {
   wantAvatars(S.players.map((p) => p.userId));
   const best = S.mode === 'duo' ? duoBest(gameDuoKey()) : null;
   const roundTxt = (S.end.type === 'rounds' ? `Round ${S.round} of ${S.end.value}` : `Round ${S.round} · first to ${S.end.value}`) + (best ? ` · 🏆 best ${best.score}` : '');
-  $('topicBar').innerHTML = `<div class="topic">${esc(S.topic)}<small>${roundTxt}</small></div>`
+  $('topicBar').innerHTML = `<div class="topic">${esc(S.topic)}<small>${roundTxt}</small>${S.phase === 'pick' && until ? `<small class="tclock" data-clock="${iAmLocked() ? 'Picks show in' : ''}"></small>` : ''}</div>`
     + (isHost() && S.phase === 'pick' ? '<button class="btn gray small" data-a="topicEdit" aria-label="Change the word">✏️<span> Word</span></button><button class="btn gray small" data-a="topicNew" aria-label="New random word">🎲</button>' : '');
   $('players').innerHTML = playersHTML();
 
@@ -754,24 +766,50 @@ function renderModal() {
   $('overlay').classList.toggle('show', !!h);
 }
 
+/* ───────── the reveal: all at once, or one team / player at a time ───────── */
+const REVEAL_STEP = 3500;   // ms each team or player is on show before the next one appears
+// Duo shows one partner, then the other; otherwise one team (or one player) at a time.
+const revealUnits = () => (S.mode === 'duo' ? 2 : S.sides.length);
+const revealTime = () => (S.slow ? (revealUnits() - 1) * REVEAL_STEP + 1000 : 0);
+let revealKey = '', revealStart = 0, revealTick = 0;
+function revealShown() {
+  const n = revealUnits();
+  if (!S.slow) return n;
+  const key = `${S.id}:${S.round}`;
+  if (key !== revealKey) { revealKey = key; revealStart = Date.now(); }
+  const shown = Math.min(n, 1 + Math.floor((Date.now() - revealStart) / REVEAL_STEP));
+  clearTimeout(revealTick);
+  if (shown < n) revealTick = setTimeout(() => { render(); document.querySelector('.rvrow.new')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, REVEAL_STEP - ((Date.now() - revealStart) % REVEAL_STEP) + 30);
+  return shown;
+}
+
 function revealHTML() {
   const L = S.last, me = mySeat(), final = S.phase === 'over';
-  // Room for the countdown pill above the word.
-  let h = `${!final && until ? '<div style="height:44px"></div>' : ''}<h2>🎯 ${esc(L.topic)}</h2>`;
+  const units = revealUnits(), shown = revealShown(), all = shown >= units;
+  let h = `<h2>🎯 ${esc(L.topic)}</h2>`;
   const row = (k, cards) => `<div class="rvp"><span class="nm"><span class="av" style="font-size:18px">${pAvatar(S.players[k])}</span>${esc(nameOf(k))}</span><div class="cards">${cards}</div></div>`;
   const none = '<span class="soft">(didn’t pick)</span>';
-  // Order: best score this round first.
+  // Order: best score this round first; one by one, the best comes last.
   const order = S.sides.map((_, i) => i).sort((a, b) => L.sidePts[b] - L.sidePts[a]);
+  if (S.slow) order.reverse();
   h += '<div class="rv">';
-  for (const i of order) {
+  for (const [pos, i] of order.entries()) {
     const members = S.sides[i];
+    const label0 = S.mode === 'duo' ? `🤝 ${esc(sideMembers(i))}` : S.mode === 'teams' ? `${TEAM_NAMES[i]} team · ${esc(sideMembers(i))}` : `<span class="av" style="font-size:20px">${pAvatar(S.players[members[0]])}</span> ${esc(sideName(i))}`;
+    if (S.mode !== 'duo' && pos >= shown) {
+      if (pos === shown) h += `<div class="rvrow wait" style="border-color:${sideColor(i)}"><div class="hd">🥁 Next: ${label0}…</div></div>`;
+      continue;
+    }
+    const isNew = S.slow && !all && (S.mode === 'duo' || pos === shown - 1);
     let body = '';
     if (S.mode !== 'everyone') {
       const [a, b] = members;
       const pa = L.picks[a], pb = L.picks[b];
-      const cls = (id, mineP, other) => (other.includes(id) ? (S.orderBonus && other.indexOf(id) === mineP.indexOf(id) ? 'same' : 'match') : '');
+      const half = S.mode === 'duo' && !all;   // Duo, one by one: the first partner's picks, no matches marked yet
+      const cls = (id, mineP, other) => (!half && other.includes(id) ? (S.orderBonus && other.indexOf(id) === mineP.indexOf(id) ? 'same' : 'match') : '');
       body = row(a, pa.length ? pa.map((id, j) => cardHTML(id, { n: j + 1, cls: cls(id, pa, pb) })).join('') : none)
-        + row(b, pb.length ? pb.map((id, j) => cardHTML(id, { n: j + 1, cls: cls(id, pb, pa) })).join('') : none);
+        + (half ? `<div class="rvp wait">🥁 Next: ${esc(nameOf(b))}…</div>` : row(b, pb.length ? pb.map((id, j) => cardHTML(id, { n: j + 1, cls: cls(id, pb, pa) })).join('') : none));
+      if (half) { h += `<div class="rvrow new" style="border-color:${sideColor(i)}"><div class="hd">${label0}</div>${body}</div>`; continue; }
     } else {
       const k = members[0], p = L.picks[k];
       const sameSpot = (id, j) => S.orderBonus && L.picks.some((q, o) => o !== k && q[j] === id);
@@ -780,10 +818,11 @@ function revealHTML() {
         return cardHTML(id, { n: j + 1, cls: others ? (sameSpot(id, j) ? 'same' : 'match') : '', badge: others ? `+${others}` : '' });
       }).join('') : none}</div></div>`;
     }
-    const label = S.mode === 'duo' ? `🤝 ${esc(sideMembers(i))}` : S.mode === 'teams' ? `${TEAM_NAMES[i]} team · ${esc(sideMembers(i))}` : `<span class="av" style="font-size:20px">${pAvatar(S.players[members[0]])}</span> ${esc(sideName(i))}`;
-    h += `<div class="rvrow" style="border-color:${sideColor(i)}"><div class="hd">${label}<span class="pts">+${L.sidePts[i]}</span></div>${body}</div>`;
+    h += `<div class="rvrow${isNew ? ' new' : ''}" style="border-color:${sideColor(i)}"><div class="hd">${label0}<span class="pts">+${L.sidePts[i]}</span></div>${body}</div>`;
   }
   h += '</div>';
+  // Scores wait until everyone is showing.
+  if (!all) return h + '<div class="row"><button class="btn gray small" data-a="showAll">⏩ Show all</button></div>';
   h += `<p class="soft" style="font-size:15px">${S.mode !== 'everyone' ? '⭐ Gold = you both picked it.' : '⭐ Gold = someone else picked it too (+ how many).'}${S.orderBonus ? ' 💚 Green = same spot, +1 more!' : ''}</p>`;
   // Standings
   const pl = E.places(S);
@@ -796,6 +835,7 @@ function revealHTML() {
       : '<p class="soft">⏳ The host can start another game.</p><div class="row"><button class="btn gray" data-a="askLeave">🚪 Leave</button></div>';
   } else {
     h += `<p class="soft">${S.end.type === 'rounds' ? `${S.end.value - S.round} round${S.end.value - S.round === 1 ? '' : 's'} left.` : `First to ${S.end.value} wins.`}</p>`;
+    if (until) h += '<p class="clockline" data-clock="Next round in"></p>';
     h += isHost() ? `<div class="row"><button class="btn go" data-a="next">▶️ Next round</button>${until ? '<button class="btn gray small" data-a="hold">✋ Wait</button>' : ''}<button class="btn gray small" data-a="people">👥 Players</button></div>` : '<p class="soft">⏳ Waiting for the host to start the next round…</p>';
   }
   return h;
@@ -849,6 +889,7 @@ function lobbyHTML() {
     ${duo ? '<p class="soft" style="font-size:15px">🤝 Just the 2 of you on one team. Match as many as you can and beat your best score!</p>' : ''}
     <div class="step"><span>🖼️ Pick</span>${seg([[3, '3 cards'], [5, '5 cards']], c.picks, 'cfgPicks')}</div>
     <div class="step"><span>🎯 Same spot bonus</span>${seg([[0, 'Off'], [1, 'On']], c.orderBonus ? 1 : 0, 'cfgBonus')}</div>
+    <div class="step"><span>🥁 Show picks</span>${seg([[1, '🥁 One by one'], [0, '⚡ All at once']], c.slow === false ? 0 : 1, 'cfgSlow')}</div>
     ${duo ? '' : `<div class="step"><span>🏁 Game ends</span>${seg([['points', '⭐ At a score'], ['rounds', '🔁 After rounds']], c.endType, 'cfgEnd')}</div>`}
     <div class="step"><span>${duo || c.endType === 'rounds' ? 'Rounds' : 'Points to win'}</span>${seg(endOpts, c.endValue, 'cfgValue')}</div>
     <div class="step"><span>⏱️ Time to pick</span>${seg(PICK_TIMES, c.pickTime ?? 0, 'cfgPickTime')}</div>
@@ -874,11 +915,11 @@ function helpHTML() {
   const cs = (ids, mark = []) => ids.map((id, j) => cardHTML(id, { n: j + 1, cls: mark.includes(id) ? 'match' : '' })).join('');
   return `<div class="help"><h2 style="text-align:center">❓ How to play Mind Match</h2>
   <p>🎯 <b>Goal:</b> think alike! Pick the same pictures as your partner.</p>
-  <p>🖼️ Everyone gets the <b>same 54 pictures</b>. Each game picks 54 new ones from about 450.</p>
+  <p>🖼️ Everyone gets the <b>same 54 pictures</b>. Each game picks 54 new ones from about 440, and only uses words that some of them fit.</p>
   <p>💬 Each round shows a <b>word</b>, like <b>Summer</b>. Secretly tap the ${'3 or 5'} pictures that fit it best, best one first, then tap <b>✅ Lock in</b>.</p>
-  <div class="ex"><span>You:</span>${cs(['watermelon', 'swimming-pool', 'sunflower'], ['watermelon', 'swimming-pool'])}</div>
-  <div class="ex"><span>Partner:</span>${cs(['swimming-pool', 'watermelon', 'sundae'], ['watermelon', 'swimming-pool'])}</div>
-  <p>⭐ When everyone has locked in, all the picks are shown. You both picked 🍉 and the pool, so your team gets <b>2 points</b>.</p>
+  <div class="ex"><span>You:</span>${cs(['watermelon', 'pool-fun', 'sunflower'], ['watermelon', 'pool-fun'])}</div>
+  <div class="ex"><span>Partner:</span>${cs(['pool-fun', 'watermelon', 'sundae'], ['watermelon', 'pool-fun'])}</div>
+  <p>⭐ When everyone has locked in, the picks are shown one team (or player) at a time, or all at once if the host chooses. You both picked 🍉 and the pool, so your team gets <b>2 points</b>.</p>
   <h3>👥 Teams mode</h3>
   <p>Play in teams of 2. Your team scores a point for each picture you and your partner both picked.</p>
   <h3>🙋 Everyone mode</h3>
@@ -917,6 +958,7 @@ async function act(a, v) {
     case 'topicNew': ui = null; send({ t: 'topic', text: null }); render(); return;
     case 'topicSet': if (!form.topic.trim()) { toast('Type a word first.'); return; } ui = null; send({ t: 'topic', text: form.topic }); render(); return;
     case 'next': send({ t: 'next' }); return;
+    case 'showAll': revealStart = -1e15; render(); return;
     case 'help': uiBack = ui; ui = 'help'; render(); return;
     case 'mic': return toggleMedia('mic');
     case 'cam': return toggleMedia('cam');
@@ -947,6 +989,7 @@ async function act(a, v) {
       pump(); return;
     case 'cfgPicks': if (isHost()) { NET.cfg.picks = n; pump(); } return;
     case 'cfgBonus': if (isHost()) { NET.cfg.orderBonus = !!n; pump(); } return;
+    case 'cfgSlow': if (isHost()) { NET.cfg.slow = !!n; pump(); } return;
     case 'cfgEnd': if (isHost()) { NET.cfg.endType = v; NET.cfg.endValue = v === 'rounds' ? 8 : (NET.cfg.mode === 'teams' ? 15 : 20); pump(); } return;
     case 'cfgValue': if (isHost()) { NET.cfg.endValue = n; pump(); } return;
     case 'cfgPickTime': if (isHost() && PICK_TIMES.some((o) => o[0] === n)) { NET.cfg.pickTime = n; pump(); } return;
