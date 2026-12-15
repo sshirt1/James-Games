@@ -30,6 +30,8 @@ const TIME_DEFAULTS = { pickTime: 120, nextTime: 30 };
 let S = null;            // the game (on a joined device: the host's copy, other picks hidden until the reveal)
 let mine = [];           // my picks so far, best first
 let mineRound = 0;       // which round `mine` belongs to
+// My shortlist (this device only): ⭐ the pictures that might fit, then show only those and pick from them.
+let stars = new Set(), starKey = '', marking = false, onlyStars = false;
 let ui = 'menu';         // screen on top: 'menu' | 'stats' | 'help' | 'topic' | 'confirmLeave' | null
 let uiBack = 'menu';
 let statsView = null;
@@ -530,6 +532,21 @@ function syncMine() {
   if (S.phase === 'pick' && S.locked[mySeat()] && S.picks[mySeat()]?.length) mine = S.picks[mySeat()].slice();
   mine = mine.filter((id) => S.deck.includes(id));
 }
+// A new round or a new word starts a fresh shortlist.
+function syncStars() {
+  const key = S && S.phase === 'pick' ? `${S.id}:${S.round}:${S.topic}` : '';
+  if (key !== starKey) { starKey = key; stars = new Set(); marking = false; onlyStars = false; }
+}
+function shortBarHTML() {
+  if (!canPick()) return '';
+  const n = stars.size;
+  let h;
+  if (marking) h = `<span>⭐ Tap every picture that <b>might</b> fit.</span><button class="btn go small" data-a="starsDone">✅ Done${n ? ` (${n})` : ''}</button>`;
+  else if (onlyStars) h = `<span>⭐ Your ${n} finalist${n === 1 ? '' : 's'}: tap to pick.</span><button class="btn gray small" data-a="starsMark">⭐ Mark more</button><button class="btn gray small" data-a="starsAll">👁️ Show all</button>`;
+  else if (n) h = `<button class="btn small" data-a="starsOnly">🔍 Only ⭐ (${n})</button><button class="btn gray small" data-a="starsMark">⭐ Mark more</button><button class="btn gray small" data-a="starsClear">✖ Clear ⭐</button>`;
+  else h = '<button class="btn gray small" data-a="starsMark">⭐ Shortlist</button><span class="soft">Too many? Star the maybes first.</span>';
+  return `<div class="shortbar${marking ? ' on' : ''}">${h}</div>`;
+}
 const iAmLocked = () => !!(S && mySeat() != null && S.locked[mySeat()]);
 const canPick = () => !!(S && S.phase === 'pick' && mySeat() != null && !iAmLocked());
 
@@ -730,9 +747,14 @@ function renderBoard() {
   $('players').innerHTML = playersHTML();
 
   const pick = canPick();
-  $('grid').innerHTML = S.deck.map((id) => {
+  syncStars();
+  const filter = pick && onlyStars && !marking;
+  $('grid').classList.toggle('marking', pick && marking);
+  $('grid').classList.toggle('few', filter);
+  $('grid').innerHTML = shortBarHTML() + S.deck.filter((id) => !filter || stars.has(id) || mine.includes(id)).map((id) => {
     const i = mine.indexOf(id);
-    const cls = i >= 0 ? 'sel' : (iAmLocked() || mine.length >= S.pickCount ? 'off' : '');
+    let cls = i >= 0 ? 'sel' : (!marking && (iAmLocked() || mine.length >= S.pickCount) ? 'off' : '');
+    if (pick && stars.has(id)) cls += ' star';
     return cardHTML(id, { n: i >= 0 ? i + 1 : 0, cls, a: 'card' });
   }).join('');
 
@@ -920,6 +942,8 @@ function helpHTML() {
   <div class="ex"><span>You:</span>${cs(['watermelon', 'pool-fun', 'sunflower'], ['watermelon', 'pool-fun'])}</div>
   <div class="ex"><span>Partner:</span>${cs(['pool-fun', 'watermelon', 'sundae'], ['watermelon', 'pool-fun'])}</div>
   <p>⭐ When everyone has locked in, the picks are shown one team (or player) at a time, or all at once if the host chooses. You both picked 🍉 and the pool, so your team gets <b>2 points</b>.</p>
+  <h3>⭐ Too many to choose from?</h3>
+  <p>Tap <b>⭐ Shortlist</b>, then tap every picture that <b>might</b> fit. Tap <b>✅ Done</b> and only your ⭐ pictures stay, so you can pick your best ones from them. Only you see your stars.</p>
   <h3>👥 Teams mode</h3>
   <p>Play in teams of 2. Your team scores a point for each picture you and your partner both picked.</p>
   <h3>🙋 Everyone mode</h3>
@@ -941,12 +965,18 @@ async function act(a, v) {
     case 'card': {
       if (!S || S.phase !== 'pick') return;
       if (iAmLocked()) { toast('Tap ✏️ Change to change your picks.'); return; }
+      if (marking) { if (stars.has(v)) stars.delete(v); else stars.add(v); render(); return; }
       const i = mine.indexOf(v);
       if (i >= 0) mine.splice(i, 1);
       else if (mine.length < S.pickCount) mine.push(v);
       else { toast(`You already have ${S.pickCount}. Tap one to take it back.`); return; }
       render(); return;
     }
+    case 'starsMark': marking = true; onlyStars = false; render(); return;
+    case 'starsDone': marking = false; onlyStars = stars.size > 0; render(); $('gridWrap').scrollTo({ top: 0, behavior: 'smooth' }); return;
+    case 'starsOnly': onlyStars = true; marking = false; render(); return;
+    case 'starsAll': onlyStars = false; render(); return;
+    case 'starsClear': stars = new Set(); onlyStars = false; marking = false; render(); return;
     case 'unpick': if (canPick()) { mine = mine.filter((x) => x !== v); render(); } return;
     case 'lock': if (canPick() && mine.length === S.pickCount) send({ t: 'lock', ids: mine.slice() }); return;
     case 'unlock': send({ t: 'unlock' }); return;

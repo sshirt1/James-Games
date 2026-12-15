@@ -11,6 +11,7 @@ A think-alike picture game for 2–8 players, played online. Each person uses th
 - **🎯 Same spot bonus** (host's choice): one more point for each match in the same spot.
 - **🏁 The end** (host's choice): first to a score (10–50) or the best score after 5–12 rounds. Ties share the win. Duo always plays a set number of rounds.
 - **Host tools:** ✏️ type your own word or 🎲 roll a new one (everyone picks again), and ⏭️ show the picks without waiting for someone who is still picking. Players who leave are skipped until they come back.
+- **⭐ Shortlist** (each player, on their own device): tap ⭐ Shortlist, tap every picture that might fit (they get a gold star), then ✅ Done to hide all the others and pick your finalists into your slots. 👁️ Show all brings the rest back; a new round or word clears the stars. Nobody else sees them.
 - **Kid help:** press and hold any picture to see it big. Picks show numbered in a tray, and tapping one takes it back.
 
 ## Host tools (online)
