@@ -52,7 +52,7 @@ export class NetHost {
     this.wake = () => { if (document.visibilityState === 'visible') this.relink(0, true); };
     document.addEventListener('visibilitychange', this.wake);
     addEventListener('online', this.wake);
-    this.watch = setInterval(() => this.relink(0), 5000);
+    this.relinkWatch = setInterval(() => this.relink(0), 5000);
   }
   // True while new players can find this room.
   get linked() { return !this.peer.destroyed && !this.peer.disconnected && this.peer.open; }
@@ -106,7 +106,7 @@ export class NetHost {
     for (const [c, s] of this.conns) if (c.open) c.send(typeof fnOrMsg === 'function' ? fnOrMsg(s) : fnOrMsg);
   }
   close() {
-    clearInterval(this.watch); clearTimeout(this.relinkTimer);
+    clearInterval(this.relinkWatch); clearTimeout(this.relinkTimer);
     document.removeEventListener('visibilitychange', this.wake); removeEventListener('online', this.wake);
     for (const c of this.conns.keys()) c.close();
     this.peer.destroy();
