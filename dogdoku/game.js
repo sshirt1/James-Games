@@ -132,6 +132,15 @@ let G = null, P = null;  // P is the puzzle (made again from the seed, so it isn
 let screen = 'menu';
 let tool = 'find';
 
+// A saved game still matches its puzzle (puzzles are made again from the seed, and a newer
+// version of the game can make a different puzzle for the same level).
+function stillFits(g) {
+  if (!g || g.over) return false;
+  try {
+    const p = puzzleFor(g);
+    return g.breeds?.length === p.n && g.found.every((i) => p.dogs.includes(i)) && g.bad.every((i) => i < p.n * p.n && !p.dogs.includes(i));
+  } catch { return false; }
+}
 function puzzleFor(g) { return g.mode === 'practice' ? D.practicePuzzle(g.diff, g.seed) : D.levelPuzzle(g.level); }
 function newGame(mode, opt = {}) {
   const g = { mode, level: opt.level || 0, diff: opt.diff || '', seed: opt.seed || 0, found: [], marks: [], bad: [], lives: LIVES, hints: HINTS, hintCell: -1, secs: 0 };
@@ -506,7 +515,7 @@ function menuHTML() {
     <p style="margin:6px 0 0;font-weight:800;font-size:19px">Find the hidden dogs! 🐾</p></div>`;
   const pp = load(playKey('practice'));
   const practice = `<div class="card"><h2>🎯 Quick play</h2>
-    ${pp && !pp.over && (pp.found?.length || pp.bad?.length) ? `<button class="btn huge blue" data-a="resumePractice" style="margin-bottom:10px">▶ Keep going (${esc(D.PRACTICE[pp.diff].label)})</button>` : ''}
+    ${pp && !pp.over && pp.diff in D.PRACTICE && (pp.found?.length || pp.bad?.length) ? `<button class="btn huge blue" data-a="resumePractice" style="margin-bottom:10px">▶ Keep going (${esc(D.PRACTICE[pp.diff].label)})</button>` : ''}
     <div class="diffs">${Object.entries(D.PRACTICE).map(([k, d]) => `<button data-a="practice" data-v="${k}" style="background:${DIFF_COLORS[k]}">${k === 'easy' ? '🐶' : k === 'medium' ? '🐕' : '🦮'} ${d.label}<small>${d.n}×${d.n}</small></button>`).join('')}</div>
     ${account.user ? '' : '<p class="note">🔑 Sign in to play the <b>Dog Path</b>: new levels every time, win streaks, ⭐ perfect streaks, badges and new dogs to meet!</p>'}</div>`;
   return `${hero}${account.user ? pathCard() : ''}${practice}
@@ -614,13 +623,13 @@ async function act(a, v) {
     case 'path': case 'nextLevel': {
       closePanel();
       const saved = load(playKey('path'));
-      startGame(saved && saved.level === progress.level && !saved.over ? saved : newGame('path', { level: progress.level }));
+      startGame(saved && saved.level === progress.level && stillFits(saved) ? saved : newGame('path', { level: progress.level }));
       return;
     }
     case 'replayPick': replayPicker(); return;
     case 'replay': closePanel(); startGame(newGame('replay', { level: +v })); return;
     case 'practice': closePanel(); startGame(newGame('practice', { diff: v })); return;
-    case 'resumePractice': startGame(load(playKey('practice'))); return;
+    case 'resumePractice': { const pp = load(playKey('practice')); startGame(stillFits(pp) ? pp : newGame('practice', { diff: pp?.diff in D.PRACTICE ? pp.diff : 'easy' })); return; }
     case 'retry': {
       closePanel();
       if (G.mode === 'path') startGame(newGame('path', { level: progress.level }));
