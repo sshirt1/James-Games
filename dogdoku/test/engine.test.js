@@ -22,7 +22,7 @@ function checkPuzzle(p, n) {
 
 // Dog Path: the same puzzle every time, solvable without guessing, for the first 150 levels.
 const t0 = Date.now();
-for (let L = 1; L <= 150; L++) {
+for (const L of [...Array(150).keys()].map((i) => i + 1).concat([151, 152, 155, 175, 200, 250, 500])) {
   const p = D.levelPuzzle(L), sp = D.levelSpec(L);
   checkPuzzle(p, sp.n);
   assert.ok(D.solveLogic(p.n, p.reg, sp.tier).solved, `level ${L} solvable by logic`);
@@ -31,7 +31,7 @@ for (let L = 1; L <= 150; L++) {
   assert.strictEqual(br.length, p.n); assert.strictEqual(new Set(br).size, p.n);
   assert.ok(br.every((b) => b < D.unlockedAt(L, 24)), 'only unlocked breeds');
 }
-console.log(`150 levels ok in ${Date.now() - t0} ms`);
+console.log(`157 levels ok in ${Date.now() - t0} ms`);
 // a new breed shows up in the level it joins
 for (let b = D.STARTER; b < 24; b++) assert.ok(D.breedsForLevel(D.debutLevel(b), 24).includes(b), `breed ${b} debuts`);
 // practice puzzles
