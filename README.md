@@ -33,6 +33,11 @@ Pinochle, Tile Tycoon, Yaniv, Casino, Chinese Patience, Mind Match, Capture the 
 ## Host tools in online games
 So nobody gets stuck waiting, every online game gives the host time limits in the lobby (including no limit) and a 👥 players panel to take someone out. Turn-taking games (Pinochle, Yaniv, Casino, Chinese Patience, Tile Tycoon, Capture the Flag) share [`pinochle/js/hosttools.js`](pinochle/js/hosttools.js): when a turn runs out the computer makes that move, and a player who is taken out (or drops off) is played by the computer until they rejoin with the code. Games where everyone answers at once (Two Truths, Draw & Guess, Mind Match, Letter Lists, the Family Game) also let the host go on without waiting and add time.
 
+**Forgot a PIN?** A grown-up can set a new one. Run [`pinochle/supabase/admin_reset_pin.sql`](pinochle/supabase/admin_reset_pin.sql) once in the Supabase SQL Editor; after that, `select pinochle_admin_reset_pin('Danny', '5678');` in the SQL Editor gives Danny the PIN 5678 and signs them out on every device. Only people signed in to the Supabase dashboard can run it; the website can't.
+
+## Favorites
+Tapping the ☆ on a game tile on the home page pins it to a **⭐ My Favorites** section at the top; the other games stay in their sections (A–Z). Favorites are saved on that device (`jamesGames.favorites` in localStorage), so no sign-in is needed.
+
 ## Adding a new game
 See [`CLAUDE.md`](CLAUDE.md). In short: make a new folder with an `index.html` and a `thumb.jpg`, add a 🏠 link back to `../`, and add one entry to the `GAMES` list in the root `index.html`.
 

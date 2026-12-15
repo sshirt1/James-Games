@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-title" content="James Games">
 <meta name="theme-color" content="#1b2a4a">
 <title>James Games</title>
-<meta name="claude:search" content="James Games is a home page for a family collection of small touch games made for kids on iPad, with a big tile for each game: Casino (the classic card game of taking cards that match or add up, solo against computers or online), Yaniv (a card game where you get your hand as low as you can and call Yaniv, against up to 3 computers or online), Clabyosh Pinochle (the family's four-handed partnership card game, solo or online), Tile Tycoon (a board game of building companies, buying shares and mergers), Island Builders (a build-and-trade island board game of roads, houses and castles, against computers or pass-and-play), Dogdoku (a dog logic puzzle: find one hidden dog in every row, column and color pen, with a level path, streaks and badges for signed-in players), Domino Rally (3D domino building and knock-downs) and Charge Rush (drag gadgets onto chargers before their batteries die). A 🏆 🏆 Leaderboard button opens a scoreboard across the card and board games, with a toggle to see just your own stats. Games in each section are listed A–Z.">
+<meta name="claude:search" content="James Games is a home page for a family collection of small touch games made for kids on iPad, with a big tile for each game: Casino (the classic card game of taking cards that match or add up, solo against computers or online), Yaniv (a card game where you get your hand as low as you can and call Yaniv, against up to 3 computers or online), Clabyosh Pinochle (the family's four-handed partnership card game, solo or online), Tile Tycoon (a board game of building companies, buying shares and mergers), Island Builders (a build-and-trade island board game of roads, houses and castles, against computers or online), Dogdoku (a dog logic puzzle: find one hidden dog in every row, column and color pen, with a level path, streaks and badges for signed-in players), Domino Rally (3D domino building and knock-downs) and Charge Rush (drag gadgets onto chargers before their batteries die). A 🏆 Leaderboard button opens a scoreboard across the card and board games, with a toggle to see just your own stats. Games in each section are listed A–Z. Tapping the ☆ on a game tile adds it to a ⭐ My Favorites section at the top of the page (saved on that device); the other games stay in their usual sections.">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon-512.png">
 <link rel="apple-touch-icon" href="icon-512.png">
@@ -43,6 +43,17 @@ section .secsub{margin:0 0 18px;opacity:.8;font-size:17px}
 .game p{margin:2px 0 0;font-size:16px;color:#4a5878}
 .game .play{margin-left:auto;background:var(--c,#ff7a59);color:#fff;font-weight:800;border-radius:16px;padding:12px 18px;font-size:20px;white-space:nowrap}
 footer{text-align:center;opacity:.6;font-size:14px;margin-top:36px}
+/* ⭐ favorites: the star sits on the picture, outside the link so tapping it never opens the game */
+.tile{position:relative}
+.tile.pop{animation:pop .7s ease .35s}
+@keyframes pop{40%{transform:scale(1.05)}}
+.star{position:absolute;top:10px;right:10px;width:60px;height:60px;border:0;border-radius:50%;background:rgba(27,42,74,.55);color:#fff;
+  font-size:32px;line-height:1;display:grid;place-items:center;cursor:pointer;box-shadow:0 3px 10px rgba(0,0,0,.3);-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px)}
+.star.on{background:#ffd43b}
+.star:active{transform:scale(.9)}
+section.fav{background:rgba(255,212,59,.14);outline:3px solid rgba(255,212,59,.45)}
+.hint{text-align:center;margin:-16px 0 24px;opacity:.75;font-size:17px}
+.allfav{opacity:.75;font-size:17px;margin:0}
 </style>
 </head>
 <body>
@@ -96,27 +107,56 @@ const GAMES = [
     blurb: 'Charge the gadgets before their batteries die!' },
 ];
 
-const main = document.getElementById('games');
-for (const sec of SECTIONS) {
-  // A–Z inside each section, so a game is easy to find.
-  const games = GAMES.filter((g) => (g.section || 'kids') === sec.id).sort((a, b) => a.name.localeCompare(b.name));
-  if (!games.length) continue;
-  const el = document.createElement('section');
-  el.innerHTML = `<div class="sechead"><div><h2 class="sec">${sec.title}</h2><p class="secsub">${sec.sub}</p></div>`
-    + (sec.link ? `<a class="seclink" href="${sec.link.href}">${sec.link.label}</a>` : '') + `</div><div class="grid"></div>`;
-  main.append(el);
-  const box = el.querySelector('.grid');
-  for (const g of games) {
-  const a = document.createElement('a');
-  a.className = 'game';
-  a.href = g.folder + '/';
-  a.style.setProperty('--c', g.color);
-  a.innerHTML = `<img src="${g.folder}/thumb.jpg" alt="" loading="lazy">
+// ⭐ Favorites are kept on this device (no sign-in needed). They show in their own section at the top,
+// and the other games stay in their usual sections.
+const FAV_KEY = 'jamesGames.favorites';
+let favs;
+try { favs = new Set(JSON.parse(localStorage.getItem(FAV_KEY)) || []); } catch (e) { favs = new Set(); }
+for (const f of [...favs]) if (!GAMES.some((g) => g.folder === f)) favs.delete(f); // a game that was removed
+const saveFavs = () => { try { localStorage.setItem(FAV_KEY, JSON.stringify([...favs])); } catch (e) { /* private mode */ } };
+const byName = (a, b) => a.name.localeCompare(b.name);
+
+function tile(g) {
+  const fav = favs.has(g.folder);
+  return `<div class="tile"><a class="game" href="${g.folder}/" style="--c:${g.color}"><img src="${g.folder}/thumb.jpg" alt="" loading="lazy">
     <div class="info"><div class="emoji">${g.icon ? `<img src="${g.icon}" alt="" style="width:48px;height:48px;border-radius:12px;aspect-ratio:1">` : g.emoji}</div>
-    <div><h2>${g.name}</h2><p>${g.blurb}</p></div><div class="play">Play ▶</div></div>`;
-  box.append(a);
-  }
+    <div><h2>${g.name}</h2><p>${g.blurb}</p></div><div class="play">Play ▶</div></div></a>
+    <button class="star${fav ? ' on' : ''}" data-fav="${g.folder}" aria-pressed="${fav}" aria-label="${fav ? 'Take ' + g.name + ' out of favorites' : 'Add ' + g.name + ' to favorites'}">${fav ? '⭐' : '☆'}</button></div>`;
 }
+function section(cls, title, sub, link, games, empty) {
+  return `<section class="${cls}"><div class="sechead"><div><h2 class="sec">${title}</h2><p class="secsub">${sub}</p></div>`
+    + (link ? `<a class="seclink" href="${link.href}">${link.label}</a>` : '') + '</div>'
+    + (games.length ? `<div class="grid">${games.map(tile).join('')}</div>` : `<p class="allfav">${empty}</p>`) + '</section>';
+}
+
+const main = document.getElementById('games');
+function render() {
+  const favGames = GAMES.filter((g) => favs.has(g.folder)).sort(byName);
+  let h = favGames.length ? section('fav', '⭐ My Favorites', 'Your games, right at the top. Tap ⭐ to take one off.', null, favGames)
+    : '<p class="hint">Tip: tap ☆ on a game to pin it to the top.</p>';
+  for (const sec of SECTIONS) {
+    const all = GAMES.filter((g) => (g.section || 'kids') === sec.id);
+    // A–Z inside each section, so a game is easy to find.
+    const games = all.filter((g) => !favs.has(g.folder)).sort(byName);
+    if (!all.length || (!games.length && !sec.link)) continue;
+    h += section('', sec.title, sec.sub, sec.link, games, 'All of these are in ⭐ My Favorites.');
+  }
+  main.innerHTML = h;
+}
+main.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-fav]');
+  if (!b) return;
+  const f = b.dataset.fav;
+  if (favs.has(f)) favs.delete(f); else favs.add(f);
+  const added = favs.has(f);
+  saveFavs(); render();
+  // a new favorite jumps up to the ⭐ section: glide there so it doesn't seem to vanish
+  if (added) {
+    const t = main.querySelector(`section.fav [data-fav="${f}"]`)?.closest('.tile');
+    if (t) { t.scrollIntoView({ behavior: 'smooth', block: 'center' }); t.classList.add('pop'); }
+  }
+});
+render();
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
   navigator.serviceWorker.register('./sw.js').catch(() => {});
