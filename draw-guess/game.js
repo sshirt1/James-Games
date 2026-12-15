@@ -22,7 +22,13 @@ const ONLINE_KEY = 'drawGuess.online.v1', CFG_KEY = 'drawGuess.setup', TOOL_KEY 
 const DONE_KEY = 'drawGuess.reported', PENDING_KEY = 'drawGuess.pendingReports', NAME_KEY = 'drawGuess.name', TOKEN_KEY = 'drawGuess.token';
 const $ = (id) => document.getElementById(id);
 const MAX_PLAYERS = 16;
-const MODES = [['classic', '🎨 Everyone Guesses'], ['teams', '🏁 Team Race']];
+const MODES = [['classic', '⚡ First to Guess'], ['points', '⭐ Speed Points'], ['teams', '🏁 Team Race']];
+const MODE_INFO = {
+  classic: 'One person draws. The first one to guess it wins the point!',
+  points: 'One person draws. Everyone can score: guess it fast for more points!',
+  teams: 'Every team draws the same word. You only see your team’s drawing. First team to guess wins!',
+};
+const WHO = [['host', '⭐ Host picks'], ['vote', '🗳️ Players vote']];
 const N_TEAMS = [[2, '2 teams'], [3, '3 teams'], [4, '4 teams']];
 const TURNS = [[1, '1 time'], [2, '2 times'], [3, '3 times']];
 const LEVELS = [['easy', '🙂 Easy'], ['medium', '😎 Medium'], ['hard', '🤯 Hard'], ['mix', '🎲 Mix']];
@@ -38,10 +44,10 @@ let ui = 'menu';         // screen on top: 'menu' | 'stats' | 'help' | 'people' 
 let uiBack = 'menu';
 let statsView = null;
 let kickSeat = -1;
-const DEFAULTS = { mode: 'classic', nTeams: 2, turns: 1, level: 'easy', pick: 15, draw: 90, next: 15, hintLen: 15, hintLet: 40 };
+const DEFAULTS = { who: 'host', mode: 'classic', nTeams: 2, turns: 1, level: 'easy', pick: 15, draw: 90, next: 15, hintLen: 15, hintLet: 40 };
 const cfg = Object.assign({ ...DEFAULTS }, loadJSON(CFG_KEY) || {});
 // A setting saved from an older version that isn't offered anymore goes back to the default.
-for (const [k, opts] of [['mode', MODES], ['nTeams', N_TEAMS], ['turns', TURNS], ['level', LEVELS], ['pick', PICK_TIMES], ['draw', DRAW_TIMES],
+for (const [k, opts] of [['who', WHO], ['mode', MODES], ['nTeams', N_TEAMS], ['turns', TURNS], ['level', LEVELS], ['pick', PICK_TIMES], ['draw', DRAW_TIMES],
   ['next', NEXT_TIMES], ['hintLen', LEN_TIMES], ['hintLet', LETTER_TIMES]]) if (!opts.some((o) => o[0] === cfg[k])) cfg[k] = DEFAULTS[k];
 const form = { name: localStorage.getItem(NAME_KEY) || '', code: '', pin: '', signName: '', showSignIn: false };
 if (!localStorage.getItem(TOKEN_KEY)) localStorage.setItem(TOKEN_KEY, Math.random().toString(36).slice(2) + Date.now().toString(36));
@@ -52,7 +58,8 @@ if (!COLORS.includes(tool.color)) tool.color = COLORS[0];
 if (!SIZES.includes(tool.size)) tool.size = SIZES[1];
 
 // mode: 'offline' (not in a room), 'host' or 'client'.
-const NET = { mode: 'offline', seat: 0, code: '', peer: null, net: null, lobby: null, cfg: { ...cfg }, msg: '', busy: false, lost: false };
+// step: 'setup' (choosing), or 'teams' (the players voted for Team Race and now pick their teams).
+const NET = { mode: 'offline', seat: 0, code: '', peer: null, net: null, lobby: null, cfg: { ...cfg }, step: 'setup', msg: '', busy: false, lost: false };
 const online = () => NET.mode !== 'offline';
 
 function loadJSON(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }
@@ -88,7 +95,7 @@ function pump() {
     return;
   }
   // Everyone here has guessed it: show the answer (after a moment, so the last guess can be seen).
-  const ready = () => S && S.phase === 'draw' && S.mode === 'classic' && S.got.length && E.waitingFor(S, awaySeats()).length === 0;
+  const ready = () => S && S.phase === 'draw' && S.mode === 'points' && S.got.length && E.waitingFor(S, awaySeats()).length === 0;
   if (ready()) autoTimer = setTimeout(() => { if (ready()) { E.endRound(S); pump(); } }, 1500);
 }
 
@@ -123,9 +130,10 @@ function hostTick() {
   if (S.phase === 'draw' && S.drawStart) {
     const e = Math.floor((Date.now() - S.drawStart) / 1000);
     if (e !== S.elapsed) {
-      const before = E.hintKey(S);
+      const key = () => E.hintKey(S) + (S.mode === 'points' ? '|' + E.worth(S) : '');
+      const before = key();
       S.elapsed = e;
-      if (E.hintKey(S) !== before) { pump(); return; }
+      if (key() !== before) { pump(); return; }
     }
   }
   if (!S.deadline || Date.now() < S.deadline || S.phase === 'over') return;
@@ -292,7 +300,7 @@ function refreshBlank(d) {
 }
 
 /* ───────── online: host ───────── */
-function lobbySeat(extra) { return { name: 'Player', host: false, token: null, userId: null, peerId: null, cam: false, mic: false, team: 0, ...extra }; }
+function lobbySeat(extra) { return { name: 'Player', host: false, token: null, userId: null, peerId: null, cam: false, mic: false, team: 0, vote: null, ...extra }; }
 function shiftConns(from, delta) { for (const [c, s] of NET.net.conns) if (s >= from) NET.net.conns.set(c, s + delta); }
 // The team with the fewest people (for someone new in the lobby).
 function smallTeam(L, n, skip = -1) {
@@ -327,7 +335,7 @@ async function hostGame(resume) {
         else Object.assign(p, { away: true, peerId: null });
       });
     } else {
-      S = null; V = null; NET.cfg = { ...cfg };
+      S = null; V = null; NET.cfg = { ...cfg }; NET.step = 'setup';
       NET.lobby = [lobbySeat({ name: myName(), host: true, token: myToken, userId: account.user?.id || null, peerId: peer.id })];
     }
     ui = null; setURL({ host: code });
@@ -349,7 +357,7 @@ function hostOnJoin(conn, msg) {
       if (L.length >= MAX_PLAYERS) return { error: `This room is full (${MAX_PLAYERS} players).` };
       L.push(lobbySeat({ team: smallTeam(L, NET.cfg.nTeams) })); i = L.length - 1;
     }
-    L[i] = lobbySeat({ name, token, userId, peerId: conn.peer, team: L[i].team });
+    L[i] = lobbySeat({ name, token, userId, peerId: conn.peer, team: L[i].team, vote: L[i].vote });
     return { seat: i };
   }
   // Coming back (or back in after the host took them out).
@@ -374,7 +382,7 @@ function hostOnMessage(seat, msg, conn) {
     if (x) { x.cam = !!msg.cam; x.mic = !!msg.mic; pump(); }
     return;
   }
-  if (!S) return;
+  if (!S) { if (NET.lobby) lobbyMsg(seat, msg); return; }
   const err = handle(seat, msg);
   if (err) NET.net.sendConn(conn, { t: 'error', error: err });
 }
@@ -414,6 +422,38 @@ function letBack(k) {
   else { S.players[k].away = !S.players[k].peerId; pump(); }
 }
 
+/* ───────── the lobby: voting for the game, and picking teams ───────── */
+const voting = () => NET.cfg.who === 'vote' && NET.step !== 'teams';
+const teamPicking = () => NET.cfg.mode === 'teams' && !voting();
+// A vote or a team choice from someone in the lobby (the host's own come here too).
+function lobbyMsg(seat, msg) {
+  const x = NET.lobby?.[seat]; if (!x) return;
+  if (msg.t === 'vote' && voting() && MODES.some((m) => m[0] === msg.mode)) { x.vote = x.vote === msg.mode ? null : msg.mode; pump(); }
+  else if (msg.t === 'team' && teamPicking() && Number.isInteger(msg.team) && msg.team >= 0 && msg.team < NET.cfg.nTeams) { x.team = msg.team; pump(); }
+}
+function lobbySend(msg) {
+  if (NET.mode === 'client') NET.net.send(msg);
+  else if (isHost()) lobbyMsg(NET.seat, msg);
+}
+// Tell everyone something (a toast on every screen).
+function notify(text) { toast(text); NET.net?.broadcast({ t: 'note', text }); }
+// The host counts the votes: most votes wins (a tie is picked at random; no votes = the host's choice).
+function countVotes() {
+  const L = NET.lobby, c = NET.cfg;
+  if (L.length < 2) { toast('Wait for someone to join.'); return; }
+  const tally = Object.fromEntries(MODES.map(([m]) => [m, L.filter((x) => x.vote === m).length]));
+  const top = Math.max(...Object.values(tally));
+  const best = MODES.map((m) => m[0]).filter((m) => tally[m] === top);
+  const win = top ? best[Math.floor(Math.random() * best.length)] : c.mode;
+  c.mode = win;
+  notify(top ? `${best.length > 1 ? '🎲 It was a tie, so… ' : ''}${labelOf(MODES, win)} wins the vote!` : `Nobody voted, so it’s ${labelOf(MODES, win)}!`);
+  if (win === 'teams') {
+    NET.step = 'teams';
+    L.forEach((x, i) => { if (!(x.team >= 0 && x.team < c.nTeams)) x.team = smallTeam(L, c.nTeams, i); });
+    pump();
+  } else startOnline();
+}
+
 function startOnline() {
   const L = NET.lobby, c = NET.cfg;
   if (L.length < 2) { toast('Wait for someone to join.'); return; }
@@ -443,6 +483,7 @@ function backToLobby() {
     return lobbySeat({ name: p.name, host: k === 0, token: p.token, userId: p.userId, peerId: p.peerId, cam: !!p.cam, mic: !!p.mic, team: p.team != null && p.team < n ? p.team : 0 });
   });
   if (S.mode !== 'teams') rebalance(n);
+  NET.step = 'setup';
   for (const [c, s] of NET.net.conns) { const i = keep.indexOf(s); if (i >= 0) NET.net.conns.set(c, i); else c.close(); }
   S = null; V = null; ui = null; localStorage.removeItem(ONLINE_KEY);
   pump();
@@ -464,6 +505,7 @@ function viewFor(seat) {
   v.picSeq = {};
   for (const d of picsFor(seat)) v.picSeq[d] = S.picSeq?.[d] ?? 0;
   v.waiting = E.waitingFor(S, awaySeats());
+  v.worth = S.mode === 'points' && S.phase === 'draw' ? E.worth(S) : null;
   v.timeLeft = S.deadline ? Math.max(0, S.deadline - Date.now()) : null;
   delete v.deadline; delete v.drawStart;
   return v;
@@ -472,8 +514,8 @@ function broadcast() {
   if (!isHost() || !NET.net) return;
   if (S) NET.net.broadcast((seat) => ({ t: 'state', seat, S: viewFor(seat), code: NET.code }));
   else if (NET.lobby) {
-    const l = NET.lobby.map(({ name, host, userId, peerId, cam, mic, team }) => ({ name, host, userId, peerId, cam, mic, team }));
-    NET.net.broadcast((seat) => ({ t: 'lobby', seat, lobby: l, cfg: NET.cfg, code: NET.code }));
+    const l = NET.lobby.map(({ name, host, userId, peerId, cam, mic, team, vote }) => ({ name, host, userId, peerId, cam, mic, team, vote }));
+    NET.net.broadcast((seat) => ({ t: 'lobby', seat, lobby: l, cfg: NET.cfg, step: NET.step, code: NET.code }));
   }
 }
 
@@ -521,7 +563,8 @@ function clientOnMessage(msg) {
       V = msg.S; V.until = V.timeLeft == null ? 0 : Date.now() + V.timeLeft;
       afterView(); render(); ding(); maybeReport();
       break;
-    case 'lobby': NET.seat = msg.seat; NET.code = msg.code; NET.lobby = msg.lobby; NET.cfg = msg.cfg; V = null; render(); break;
+    case 'lobby': NET.seat = msg.seat; NET.code = msg.code; NET.lobby = msg.lobby; NET.cfg = msg.cfg; NET.step = msg.step || 'setup'; V = null; render(); break;
+    case 'note': toast(msg.text); break;
     case 'op': gotOp(msg); break;
     case 'pics': gotPics(msg); break;
     case 'res': onResult(msg); break;
@@ -754,7 +797,7 @@ function statsHTML() {
       </div>`;
       if (d.recent.length) {
         h += '<h4>Recent games</h4><table class="stable"><tr><th>Date</th><th>Place</th><th>Score</th><th>Players</th></tr>'
-          + d.recent.map((r) => `<tr><td>${day(r.ended_at)} ${r.mode === 'teams' ? '🏁' : '🎨'}</td><td>${placeTxt(r.place)}</td><td>${r.score}</td><td style="text-align:left">${r.table.map((p) => esc(p.name)).join(', ')}</td></tr>`).join('') + '</table>';
+          + d.recent.map((r) => `<tr><td>${day(r.ended_at)} ${{ teams: '🏁', points: '⭐' }[r.mode] || '⚡'}</td><td>${placeTxt(r.place)}</td><td>${r.score}</td><td style="text-align:left">${r.table.map((p) => esc(p.name)).join(', ')}</td></tr>`).join('') + '</table>';
       }
     }
   } else if (account.enabled) h += '<p class="soft">🔑 Sign in from the menu to get your own stats.</p>';
@@ -820,7 +863,7 @@ setInterval(() => { tick(); if (isHost()) hostTick(); }, 500);
 function chip(k) {
   const p = V.players[k], me = mySeat();
   const drawing = (V.phase === 'pick' || V.phase === 'draw') && V.drawers.includes(k);
-  const got = V.mode === 'classic' ? (V.phase === 'draw' && V.got.includes(k)) : false;
+  const got = V.mode === 'points' && V.phase === 'draw' && V.got.includes(k);
   let st = '';
   if (p.away) st = '💤';
   else if (drawing) st = '✏️';
@@ -899,10 +942,11 @@ function drawStage() {
   let act = '';
   if (drawer) {
     const n = V.mode === 'teams' ? (T ? T.members.filter((k) => k !== me && !V.players[k].out).length : 0) : V.guessers.length;
-    act = `<div class="card">🤫 Don’t say or write the word!</div>
+    act = `${V.mode === 'points' ? `<div class="card">✅ ${V.got.length} of ${V.got.length + V.guessers.length} got it</div>` : ''}<div class="card">🤫 Don’t say or write the word!</div>
       <button class="btn go" data-a="gotWho" ${n ? '' : 'disabled'} style="width:100%">✅ ${V.mode === 'teams' ? 'My team said it!' : 'Someone said it!'}</button>
       <p class="soft" style="font-size:14px;margin:0;text-align:center">Only if they said it out loud. Typed guesses are checked for you.</p>`;
-  } else if (me != null && V.mode === 'classic' && V.got.includes(me)) act = '<div class="card good">🎉 You got it! Watch the others…</div>';
+  } else if (me != null && V.mode === 'points' && V.got.includes(me)) act = `<div class="card good">🎉 You got it! +${V.gains?.[me] ?? ''} ⭐ Watch the others…</div>`;
+  else if (can && V.mode === 'points') act = `<div class="card">⭐ Guess now for <b style="font-size:24px;color:#ffe066">${V.worth}</b> points!<br><small class="soft">It goes down as time passes and letters show.</small></div>`;
   else if (role === 'watch') act = `<div class="card">${V.mode === 'teams' ? '🙈 Your team isn’t playing this round.' : '👀 You’re watching this one.'}</div>`;
   paint($('actBox'), act);
   // Everyone's guesses.
@@ -910,7 +954,7 @@ function drawStage() {
   paint(fe, feedHTML(), JSON.stringify(V.feed) + (myClose.ver === PIC.ver ? myClose.list.join('|') : ''));
   if (fe && fe._key !== was) fe.scrollTop = fe.scrollHeight;   // newest guess in view
   paint($('status'), hostBar([
-    `<button class="btn gold small" data-a="skip">⏭️ ${V.mode === 'classic' && V.waiting.length ? 'Show the answer now' : 'End drawing'}</button>`,
+    `<button class="btn gold small" data-a="skip">⏭️ ${V.mode === 'points' && V.waiting.length ? 'Show the answer now' : 'End drawing'}</button>`,
     V.until > 0 ? '<button class="btn gray small" data-a="more">➕ 30 s</button>' : '',
     V.got.length ? '' : '<button class="btn gray small" data-a="newword">🔄 New word</button>',
   ].filter(Boolean)));
@@ -926,7 +970,7 @@ function feedHTML() {
   const rows = V.feed.map((x) => {
     const p = V.players[x.seat] || {}, T = teamOf(x.seat);
     const dot = T ? `<span class="tdot" ${tStyle(T)}></span>` : '';
-    if (x.got) return `<div class="g ok">${dot}<span class="av">${pAvatar(p)}</span><b>${esc(nameOf(x.seat))}</b> got it! 🎉</div>`;
+    if (x.got) return `<div class="g ok">${dot}<span class="av">${pAvatar(p)}</span><b>${esc(nameOf(x.seat))}</b> got it! 🎉${V.mode === 'points' && x.n ? ` +${x.n}` : ''}</div>`;
     return `<div class="g">${dot}<b>${esc(nameOf(x.seat))}:</b> ${esc(x.text)}</div>`;
   });
   if (myClose.ver === PIC.ver) rows.push(...myClose.list.map((t) => `<div class="g close">🔥 <b>So close:</b> ${esc(t)}</div>`));
@@ -955,11 +999,13 @@ function answerHTML(L) {
       h += `<p class="sub" style="font-size:20px;color:#fff;font-weight:800">${T.emoji} ${esc(T.name)} team got it first! <span class="av">${pAvatar(V.players[g.seat] || {})}</span> ${esc(nameOf(g.seat))} guessed it. +1 ⭐</p>`;
     } else h += '<p class="sub">Nobody got it this time.</p>';
   } else {
-    const d = L.drawers[0];
-    const gains = L.got.map((k, i) => [k, [3, 2][i] || 1]);
-    h += gains.length
-      ? `<div class="gains">${gains.map(([k, n]) => `<span class="gain"><span class="av">${pAvatar(V.players[k] || {})}</span>${esc(nameOf(k))} +${n}</span>`).join('')}<span class="gain">✏️ <span class="av">${pAvatar(V.players[d] || {})}</span>${esc(nameOf(d))} +${gains.length}</span></div>`
-      : '<p class="sub">Nobody got it this time.</p>';
+    const d = L.drawers[0], g = L.gains || {};
+    const gain = (k, n, pre = '') => `<span class="gain">${pre}<span class="av">${pAvatar(V.players[k] || {})}</span>${esc(nameOf(k))} +${n}</span>`;
+    if (!L.got.length) h += '<p class="sub">Nobody got it this time.</p>';
+    else {
+      if (V.mode === 'classic') h += `<p class="sub" style="font-size:20px;color:#fff;font-weight:800">⚡ ${esc(nameOf(L.got[0]))} got it first!</p>`;
+      h += `<div class="gains">${L.got.map((k) => gain(k, g[k] ?? 1)).join('')}${g[d] ? gain(d, g[d], '✏️ ') : ''}</div>`;
+    }
   }
   return h + lastPics(L);
 }
@@ -1034,7 +1080,7 @@ function statusOf(k) {
   if (p.away) return '💤 away';
   if ((S.phase === 'pick' || S.phase === 'draw') && E.isDrawer(S, k)) return S.phase === 'pick' ? '✏️ picking a word' : '✏️ drawing';
   if (S.phase === 'draw') {
-    if (S.mode === 'classic') return S.got.includes(k) ? '✅ got it' : '🤔 guessing';
+    if (S.mode !== 'teams') return S.got.includes(k) ? '✅ got it' : '🤔 guessing';
     return E.guessers(S).includes(k) ? '🤔 guessing' : '🙈 sitting out';
   }
   return '';
@@ -1065,12 +1111,16 @@ function helpHTML() {
   <p>Type what you think it is and tap ➤. You have to <b>spell it right</b> (big or small letters don’t matter). One letter off? It says <b>🔥 So close!</b>, and only you see that.</p>
   <h3>💡 Hints</h3>
   <p>After a while, blanks show <b>how many letters</b> the word has: <span class="blanks" style="display:inline-flex"><span></span><span></span><span></span></span>. Later, letters start to appear one at a time. The host picks when (or turns them off).</p>
-  <h3>🎨 Everyone Guesses</h3>
-  <p>One person draws and picks 1 of 3 words. Everyone else guesses. 1st right guess: <b>+3</b>. 2nd: <b>+2</b>. Then <b>+1</b> each. The drawer gets <b>+1 for each person</b> who gets it. Everyone takes turns drawing.</p>
+  <h3>⚡ First to Guess</h3>
+  <p>One person draws and picks 1 of 3 words. Everyone else guesses. The <b>first one</b> to guess it gets <b>+1</b>, the drawer gets <b>+1</b>, and the round is over. Everyone takes turns drawing.</p>
+  <h3>⭐ Speed Points</h3>
+  <p>Like First to Guess, but <b>everyone</b> can score! Guess right away for <b>10 points</b>. It goes down as time passes, and by 1 more for every letter the hint shows (but you always get at least 1). If time runs out, no points. The drawer gets the <b>average</b> of everyone’s points, so the more people get it, and the faster, the more the drawer gets!</p>
   <h3>🏁 Team Race</h3>
   <p>Split into teams. Each round, <b>one person on every team draws the same word</b>, and you only see <b>your own team’s</b> drawing. Everyone sees everyone’s guesses, so watch the other teams’ guesses too! The first team to guess it gets <b>+1 ⭐</b>. Take turns drawing on your team.</p>
   <h3>🗣️ Said it out loud?</h3>
   <p>With 🎤 on, the drawer can tap <b>✅ Someone said it!</b> and pick who.</p>
+  <h3>🗳️ Voting</h3>
+  <p>The host can let everyone <b>vote</b> for the game in the room. Most votes wins! If Team Race wins, everyone taps <b>Join</b> on the team they want.</p>
   <h3>⭐ For the host</h3>
   <p>Pick time limits so nobody gets stuck. You can always ⏭️ go on without waiting, ➕ add time, 🔄 get a new word, and take out (or let back in) a player from 👥.</p>
   <div class="row"><button class="btn go" data-a="close">👍 Got it</button></div></div>`;
@@ -1087,7 +1137,7 @@ function menuHTML() {
     ${NET.msg ? `<p class="note">${esc(NET.msg)}</p>` : ''}
     <div class="menugrid">
       <button class="big" data-a="stats">📊 Stats<small>${account.user ? 'Your record and everyone’s' : 'Everyone’s record'}</small></button>
-      <button class="big" data-a="help">❓ How to play<small>Both ways to play</small></button>
+      <button class="big" data-a="help">❓ How to play<small>All 3 ways to play</small></button>
     </div>
     <div class="row"><a class="btn gray small" href="../" style="display:grid;place-items:center;text-decoration:none;color:#fff">🏠 All games</a></div>`;
 }
@@ -1104,51 +1154,68 @@ const seg = (opts, cur, a) => `<div class="seg">${opts.map(([v, label]) => `<but
 const labelOf = (opts, v) => (opts.find((o) => o[0] === v) || [, '?'])[1];
 
 function lobbyHTML() {
-  const L = NET.lobby, host = isHost(), c = NET.cfg, teams = c.mode === 'teams';
+  const L = NET.lobby, host = isHost(), c = NET.cfg, me = NET.seat;
+  const vote = voting(), teams = teamPicking();
   wantAvatars(L.map((x) => x.userId));
-  const person = (x, i) => `<div class="prow lob"><span class="av" data-vid="${i}" style="font-size:26px">${avatarHTML(x.userId, '🙂')}</span><span class="nm2">${esc(x.name)}${x.host ? ' <span class="you">host</span>' : ''}${i === NET.seat ? ' <span class="you">you</span>' : ''}${mediaTags(x)}</span>`
+  const person = (x, i) => `<div class="prow lob"><span class="av" data-vid="${i}" style="font-size:26px">${avatarHTML(x.userId, '🙂')}</span><span class="nm2">${esc(x.name)}${x.host ? ' <span class="you">host</span>' : ''}${i === me ? ' <span class="you">you</span>' : ''}${mediaTags(x)}${vote && x.vote ? ` <span title="voted">${labelOf(MODES, x.vote).split(' ')[0]}</span>` : ''}</span>`
     + (host && teams ? `<button class="tbtn" data-a="teamOf" data-v="${i}" aria-label="Move to the next team">🔁</button>` : '')
     + (host && !x.host ? `<button class="kick" data-a="askKick" data-v="${i}" aria-label="Take ${esc(x.name)} out">✖</button>` : '') + '</div>';
-  let people;
-  let warn = '';
+  let people, warn = '', top = '';
   if (teams) {
     const cols = Array.from({ length: c.nTeams }, (_, t) => L.map((x, i) => [x, i]).filter(([x]) => x.team === t));
-    people = `<div class="teams">${cols.map((m, t) => {
-      const T = E.TEAMS[t];
-      return `<div class="teamcol ${m.length < 2 ? 'short' : ''}" ${tStyle(T)}><h3>${T.emoji} ${T.name}</h3>${m.map(([x, i]) => person(x, i)).join('') || '<p class="soft" style="font-size:15px">Nobody yet</p>'}</div>`;
+    if (c.who === 'vote') top = `<p class="bigq" style="font-size:24px">🏁 Team Race won! Pick your team.</p>`;
+    people = `<p class="soft" style="margin:10px 0 0">👆 Tap <b>Join</b> on the team you want to be on.</p><div class="teams">${cols.map((m, t) => {
+      const T = E.TEAMS[t], mine = L[me]?.team === t;
+      return `<div class="teamcol ${m.length < 2 ? 'short' : ''}" ${tStyle(T)}><h3>${T.emoji} ${T.name}</h3>${m.map(([x, i]) => person(x, i)).join('') || '<p class="soft" style="font-size:15px">Nobody yet</p>'}
+        ${mine ? '<p class="soft" style="font-size:15px;margin:6px 0">⭐ Your team</p>' : `<button class="btn small" data-a="joinTeam" data-v="${t}" style="width:100%;margin-top:6px;background:${T.color}">➕ Join ${T.name}</button>`}</div>`;
     }).join('')}</div>`;
     if (cols.some((m) => m.length < 2)) warn = `<p class="note">⚠️ Every team needs at least 2 players.${L.length < c.nTeams * 2 ? ` ${c.nTeams} teams need ${c.nTeams * 2} people.` : ''}</p>`;
-    if (host) people += `<div class="row" style="margin-top:0"><button class="btn gray small" data-a="mixTeams">🔀 Mix up teams</button></div><p class="soft" style="font-size:14px">Tap 🔁 to move someone to the next team.</p>`;
+    if (host) people += `<div class="row" style="margin-top:0"><button class="btn gray small" data-a="mixTeams">🔀 Mix up teams</button>${c.who === 'vote' ? '<button class="btn gray small" data-a="voteAgain">🗳️ Vote again</button>' : ''}</div><p class="soft" style="font-size:14px">⭐ Host: tap 🔁 to move someone to the next team.</p>`;
   } else people = `<div style="margin:14px 0">${L.map(person).join('')}</div>`;
+  if (vote) {
+    const mine = L[me]?.vote;
+    top = `<h3 style="margin-top:14px">🗳️ Vote for the game!</h3><div class="votes">${MODES.map(([m, label]) => {
+      const who = L.map((x, i) => [x, i]).filter(([x]) => x.vote === m);
+      return `<button class="vote ${mine === m ? 'on' : ''}" data-a="vote" data-v="${m}"><b>${label}</b><small>${MODE_INFO[m]}</small>
+        <span class="tally">${who.map(([x]) => `<span class="av" style="font-size:22px">${avatarHTML(x.userId, '🙂')}</span>`).join('')}<b>${who.length} vote${who.length === 1 ? '' : 's'}</b></span></button>`;
+    }).join('')}</div><p class="soft" style="font-size:14px;margin:4px 0">${mine ? 'Tap again to take your vote back.' : 'Tap the one you want to play!'}</p>`;
+  }
   const maxTeam = teams ? Math.max(1, ...Array.from({ length: c.nTeams }, (_, t) => L.filter((x) => x.team === t).length)) : 0;
   const rounds = teams ? maxTeam * c.turns : L.length * c.turns;
+  const showTeams = teams || vote, showPick = !teams;
   const settings = host ? `
-    <div class="step"><span>🎮 Game</span>${seg(MODES, c.mode, 'cfgMode')}</div>
-    <p class="soft" style="font-size:15px;margin-top:0">${teams ? '🏁 Every team draws the same word. You only see your team’s drawing. First team to guess wins the round!' : '🎨 One person draws, everyone else guesses. Take turns drawing.'}</p>
-    ${teams ? `<div class="step"><span>👥 Teams</span>${seg(N_TEAMS, c.nTeams, 'cfgTeams')}</div>` : ''}
+    <h4>⭐ Host settings</h4>
+    <div class="step"><span>🎮 Who picks the game</span>${seg(WHO, c.who, 'cfgWho')}</div>
+    ${c.who === 'host' ? `<div class="step"><span>🎮 Game</span>${seg(MODES, c.mode, 'cfgMode')}</div><p class="soft" style="font-size:15px;margin-top:0">${MODE_INFO[c.mode]}</p>`
+      : '<p class="soft" style="font-size:15px;margin-top:0">🗳️ Everyone votes. Most votes wins (a tie is picked at random). If Team Race wins, everyone picks a team next.</p>'}
+    ${showTeams ? `<div class="step"><span>👥 ${vote ? 'Teams (if Team Race wins)' : 'Teams'}</span>${seg(N_TEAMS, c.nTeams, 'cfgTeams')}</div>` : ''}
     <div class="step"><span>✏️ ${teams ? 'Times around each team' : 'Turns to draw each'}</span>${seg(TURNS, c.turns, 'cfgTurns')}</div>
-    <p class="soft" style="font-size:14px;margin-top:0">That’s ${rounds} round${rounds === 1 ? '' : 's'}.</p>
+    ${vote ? '' : `<p class="soft" style="font-size:14px;margin-top:0">That’s ${rounds} round${rounds === 1 ? '' : 's'}.</p>`}
     <div class="step"><span>📚 Words</span>${seg(LEVELS, c.level, 'cfgLevel')}</div>
     <h4>💡 Hints</h4>
     <div class="step"><span>📏 How many letters</span>${seg(LEN_TIMES, c.hintLen, 'cfgLen')}</div>
     <div class="step"><span>🔤 Show letters</span>${seg(LETTER_TIMES, c.hintLet, 'cfgLet')}</div>
     <p class="soft" style="font-size:14px;margin-top:0">${c.hintLet >= 0 ? `Then one more letter every ${E.LETTER_EVERY} seconds (never more than half the word).` : 'No letters are given away.'}</p>
     <h4>⏱️ Time limits (so nobody gets stuck)</h4>
-    ${teams ? '' : `<div class="step"><span>🤔 Picking a word</span>${seg(PICK_TIMES, c.pick, 'cfgPick')}</div>`}
+    ${showPick ? `<div class="step"><span>🤔 Picking a word</span>${seg(PICK_TIMES, c.pick, 'cfgPick')}</div>` : ''}
     <div class="step"><span>🎨 Drawing</span>${seg(DRAW_TIMES, c.draw, 'cfgDraw')}</div>
     <div class="step"><span>⏭️ Next round</span>${seg(NEXT_TIMES, c.next, 'cfgNext')}</div>
     <p class="soft" style="font-size:14px">You can always skip waiting, add time, get a new word, or take someone out during the game.</p>`
-    : `<p class="soft">${labelOf(MODES, c.mode)}${teams ? ` · ${c.nTeams} teams` : ''} · ${labelOf(LEVELS, c.level)} words · 🎨 ${labelOf(DRAW_TIMES, c.draw)} to draw · ${rounds} rounds</p>`;
+    : `<p class="soft">${vote ? '🗳️ Players vote' : labelOf(MODES, c.mode)}${teams ? ` · ${c.nTeams} teams` : ''} · ${labelOf(LEVELS, c.level)} words · 🎨 ${labelOf(DRAW_TIMES, c.draw)} to draw${vote ? '' : ` · ${rounds} rounds`}</p>`;
   const canStart = L.length >= 2 && !(teams && warn);
+  const go = vote
+    ? `<div class="row"><button class="btn go" data-a="countVotes" ${L.length >= 2 ? '' : 'disabled'}>🗳️ Count the votes!</button></div>`
+    : `<div class="row"><button class="btn go" data-a="startOnline" ${canStart ? '' : 'disabled'}>▶️ Start!</button></div>`;
   return `<h2>🌐 Room code</h2><div class="code">${esc(NET.code)}</div>
     <p>Others open <b>James Games → Draw &amp; Guess</b> and type this code, or open the link.</p>
     <div class="row" style="margin-top:4px"><button class="btn gray small" data-a="share">📤 Share link</button></div>
+    ${top}
     ${people}
     <p class="soft" style="font-size:14px">${L.length} of up to ${MAX_PLAYERS} players. People can also join after the game starts.</p>
     ${warn}
     ${NET.media ? `<div class="row"><button class="btn ${NET.media.mic ? 'go' : 'gray'} small" data-a="mic">${NET.media.mic ? '🎤 Mic is on' : '🔇 Turn on mic'}</button><button class="btn ${NET.media.cam ? 'go' : 'gray'} small" data-a="cam">${NET.media.cam ? '📷 Camera is on' : '📷 Turn on camera'}</button></div>` : ''}
+    ${host ? go + (L.length < 2 ? '<p class="soft">⏳ Waiting for someone to join…</p>' : '') : `<p class="soft">⏳ Waiting for the host to ${vote ? 'count the votes' : 'start'}…</p>`}
     ${settings}
-    ${host ? `<div class="row"><button class="btn go" data-a="startOnline" ${canStart ? '' : 'disabled'}>▶️ Start!</button></div>${L.length < 2 ? '<p class="soft">⏳ Waiting for someone to join…</p>' : ''}` : '<p class="soft">⏳ Waiting for the host to start…</p>'}
     <div class="row"><button class="btn gray small" data-a="askLeave">🚪 Leave</button></div>`;
 }
 
@@ -1211,6 +1278,11 @@ async function act(a, v) {
     }
     // lobby settings (host)
     case 'cfgMode': if (isHost()) { NET.cfg.mode = v; if (v === 'teams') rebalance(NET.cfg.nTeams); pump(); } return;
+    case 'cfgWho': if (isHost()) { NET.cfg.who = v; NET.step = 'setup'; if (v === 'host' && NET.cfg.mode === 'teams') rebalance(NET.cfg.nTeams); pump(); } return;
+    case 'vote': lobbySend({ t: 'vote', mode: v }); return;
+    case 'joinTeam': lobbySend({ t: 'team', team: n }); return;
+    case 'countVotes': if (isHost()) countVotes(); return;
+    case 'voteAgain': if (isHost()) { NET.step = 'setup'; NET.lobby.forEach((x) => { x.vote = null; }); pump(); } return;
     case 'cfgTeams': if (isHost()) { NET.cfg.nTeams = n; rebalance(n); pump(); } return;
     case 'mixTeams': if (isHost()) { const order = shuffle(NET.lobby.map((_, i) => i)); order.forEach((i, j) => { NET.lobby[i].team = j % NET.cfg.nTeams; }); pump(); } return;
     case 'teamOf': if (isHost() && NET.lobby[n]) { NET.lobby[n].team = (NET.lobby[n].team + 1) % NET.cfg.nTeams; pump(); } return;
