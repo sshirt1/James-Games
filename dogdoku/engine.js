@@ -43,11 +43,12 @@
   }
 
   // Grow the n pens outward from the n dogs, at random speeds, so pens come in different sizes.
-  function growRegions(n, sol, R) {
+  function growRegions(n, sol, R, even = false) {
     const reg = new Array(n * n).fill(-1);
     const label = shuffle(range(n), R); // so pen colors don't follow the rows
     for (let r = 0; r < n; r++) reg[r * n + sol[r]] = label[r];
-    const w = range(n).map(() => 0.15 + R() * R() * 4);
+    // uneven speeds make some tiny pens (easier); `even` keeps pens closer in size (harder)
+    const w = range(n).map(() => (even ? 0.7 + R() : 0.15 + R() * R() * 4));
     let left = n * n - n;
     while (left > 0) {
       const opts = []; let tot = 0;
@@ -84,6 +85,62 @@
       }
     })(0, -9);
     return count;
+  }
+
+  // Some answer other than `sol`, or null if `sol` is the only one.
+  function otherSolution(n, reg, sol) {
+    const cols = [], colUsed = new Array(n).fill(false), regUsed = new Array(n).fill(false);
+    let found = null;
+    (function bt(r) {
+      if (found) return;
+      if (r === n) { if (cols.some((c, i) => c !== sol[i])) found = cols.slice(); return; }
+      for (let c = 0; c < n && !found; c++) {
+        const g = reg[r * n + c];
+        if (colUsed[c] || regUsed[g] || (r > 0 && Math.abs(cols[r - 1] - c) < 2)) continue;
+        colUsed[c] = regUsed[g] = true; cols[r] = c;
+        bt(r + 1);
+        colUsed[c] = regUsed[g] = false;
+      }
+    })(0);
+    return found;
+  }
+  // Is pen g still one piece without cell `skip`?
+  function connectedWithout(n, reg, g, skip) {
+    const cells = [];
+    for (let i = 0; i < n * n; i++) if (reg[i] === g && i !== skip) cells.push(i);
+    if (!cells.length) return false;
+    const seen = new Set([cells[0]]), st = [cells[0]];
+    while (st.length) {
+      const i = st.pop(), r = (i / n) | 0, c = i % n;
+      for (const j of [r > 0 ? i - n : -1, r < n - 1 ? i + n : -1, c > 0 ? i - 1 : -1, c < n - 1 ? i + 1 : -1]) {
+        if (j >= 0 && j !== skip && reg[j] === g && !seen.has(j)) { seen.add(j); st.push(j); }
+      }
+    }
+    return seen.size === cells.length;
+  }
+  // Make `sol` the only answer: while there is another one, hand one of its dog squares to a
+  // neighboring pen, which breaks that answer (that pen now has two of its dogs, the old pen none).
+  function makeUnique(n, reg, sol, R, minPen) {
+    const isDog = new Set(sol.map((c, r) => r * n + c));
+    for (let iter = 0; iter < 80; iter++) {
+      const alt = otherSolution(n, reg, sol);
+      if (!alt) return true;
+      const size = new Array(n).fill(0);
+      for (const g of reg) size[g]++;
+      const moves = [];
+      for (let r = 0; r < n; r++) {
+        const i = r * n + alt[r];
+        if (isDog.has(i) || size[reg[i]] <= minPen || !connectedWithout(n, reg, reg[i], i)) continue;
+        const c = alt[r];
+        for (const j of [r > 0 ? i - n : -1, r < n - 1 ? i + n : -1, c > 0 ? i - 1 : -1, c < n - 1 ? i + 1 : -1]) {
+          if (j >= 0 && reg[j] !== reg[i]) moves.push([i, reg[j]]);
+        }
+      }
+      if (!moves.length) return false;
+      const [i, g] = moves[Math.floor(R() * moves.length)];
+      reg[i] = g;
+    }
+    return false;
   }
 
   // ── a solver that only uses steps a person could spot (no guessing)
@@ -175,14 +232,15 @@
   function solveLogic(n, reg, tier, dogs = []) {
     const S = makeState(n, reg);
     for (const i of dogs) place(S, i);
-    let steps = 0, hardest = 0;
+    let steps = 0, hardest = 0, free = 0, thought = false;
     for (;;) {
-      if (S.done.row.every(Boolean)) return { solved: true, steps, hardest, S };
+      if (S.done.row.every(Boolean)) return { solved: true, steps, hardest, free, S };
       const st = nextStep(S, tier);
-      if (!st) return { solved: false, steps, hardest, S };
+      if (!st) return { solved: false, steps, hardest, free, S };
       steps++;
-      if (st.place != null) place(S, st.place);
+      if (st.place != null) { place(S, st.place); if (!thought) free++; } // free: dogs found before any thinking
       else {
+        thought = true;
         for (const i of st.elim) S.cand[i] = false;
         const lv = st.why === 'block' ? 1 : +st.why.split('-')[2] - 1;
         hardest = Math.max(hardest, lv);
@@ -206,15 +264,28 @@
 
   // ── making a puzzle
   // tier: the hardest steps allowed. With `stretch`, it tries for a puzzle that really needs that tier.
-  function generate(n, tier, seed, stretch = false) {
+  // rules (to keep puzzles from being giveaways):
+  //   minPen: the smallest pen allowed (2 = no one-square pens)
+  //   maxSmall: how many pens of 2 squares or fewer are allowed
+  //   maxFree: how many dogs can be found before you have to think (a pen, row or column with one spot left)
+  //   even: grow pens closer in size
+  //   repair: fix boards with more than one answer instead of starting over (needed for big boards)
+  function generate(n, tier, seed, stretch = false, rules = {}) {
     const R = rng(seed);
+    const { minPen = 1, maxSmall = n, maxFree = n, even = false } = rules;
     let fallback = null;
     for (let attempt = 0; attempt < 4000; attempt++) {
       const sol = randomSolution(n, R);
-      const reg = growRegions(n, sol, R);
+      const reg = growRegions(n, sol, R, even);
+      if (rules.repair && !makeUnique(n, reg, sol, R, minPen)) continue;
+      if (minPen > 1 || maxSmall < n) {
+        const size = new Array(n).fill(0);
+        for (const g of reg) size[g]++;
+        if (Math.min(...size) < minPen || size.filter((s) => s <= 2).length > maxSmall) continue;
+      }
       if (countSolutions(n, reg) !== 1) continue;
       const res = solveLogic(n, reg, tier);
-      if (!res.solved) continue;
+      if (!res.solved || res.free > maxFree) continue;
       const puz = { n, reg, sol, dogs: sol.map((c, r) => r * n + c), tier, seed };
       if (!stretch || tier === 0 || res.hardest >= tier || attempt > 300) return puz;
       fallback = fallback || puz;
@@ -224,19 +295,30 @@
 
   // ── the Dog Path: what each level is
   // Kept on the easy side: small yards first, and only the gentler kinds of thinking for a long time.
+  // From level 20 on, RULES keep out the giveaways: one-square pens (whose dog is found with no
+  // thinking, and which cross out a big part of the board) and, later, two-square pens too.
+  // Levels 1–19 have no rules, so they stay exactly as they were.
+  const RULES = {
+    some: { minPen: 2, maxSmall: 2, repair: true },               // no 1-square pens, at most two 2-square pens
+    few: { minPen: 2, maxSmall: 1, even: true, repair: true },     // also pens closer in size
+    none: { minPen: 3, maxSmall: 0, even: true, repair: true },    // every pen has 3 squares or more
+  };
   function levelSpec(L) {
     if (L <= 5) return { n: 5, tier: 0 };
     if (L <= 15) return { n: 6, tier: 0 };
-    if (L <= 30) return { n: 7, tier: 0 };
-    if (L <= 60) return { n: 7, tier: L % 3 === 0 ? 1 : 0 };
-    if (L <= 100) return { n: 8, tier: L % 2 === 0 ? 1 : 0 };
+    if (L <= 19) return { n: 7, tier: 0 };
+    if (L <= 30) return { n: 7, tier: L % 2 === 0 ? 1 : 0, rules: RULES.some };
+    if (L <= 60) return { n: 7, tier: 1, rules: L <= 45 ? RULES.few : RULES.none };
+    if (L <= 100) return { n: 8, tier: L % 4 === 0 ? 2 : 1, rules: RULES.none };
     // past 100 the yard keeps growing (smaller squares): 9×9, then 10×10 from 151 on
-    return { n: L <= 150 ? 9 : 10, tier: L % 5 === 0 ? 2 : 1 };
+    // (10×10 stays at tier 1: tier 2 takes too long to make on an iPad)
+    if (L <= 150) return { n: 9, tier: L % 5 === 0 ? 2 : 1, rules: RULES.none };
+    return { n: 10, tier: 1, rules: RULES.none };
   }
   const levelSeed = (L) => (Math.imul(L, 2654435761) ^ 0x5eed0d06) >>> 0;
   function levelPuzzle(L) {
     const sp = levelSpec(L);
-    const p = generate(sp.n, sp.tier, levelSeed(L), L > 30);
+    const p = generate(sp.n, sp.tier, levelSeed(L), L > 30, sp.rules);
     p.level = L;
     return p;
   }
@@ -244,12 +326,12 @@
   // Practice puzzles for anyone (signed in or not).
   const PRACTICE = {
     easy: { n: 5, tier: 0, label: 'Easy' },
-    medium: { n: 7, tier: 1, label: 'Medium' },
-    hard: { n: 8, tier: 2, label: 'Hard' },
+    medium: { n: 7, tier: 1, label: 'Medium', rules: RULES.few },
+    hard: { n: 8, tier: 2, label: 'Hard', rules: RULES.none },
   };
   function practicePuzzle(diff, seed) {
     const sp = PRACTICE[diff] || PRACTICE.easy;
-    const p = generate(sp.n, sp.tier, seed >>> 0, true);
+    const p = generate(sp.n, sp.tier, seed >>> 0, true, sp.rules);
     p.diff = diff;
     return p;
   }

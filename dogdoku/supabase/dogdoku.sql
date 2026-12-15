@@ -157,3 +157,16 @@ revoke all on function public.dogdoku_my_progress() from public, anon;
 grant execute on function public.dogdoku_my_progress() to authenticated;
 grant execute on function public.dogdoku_progress_json(uuid) to anon, authenticated;
 grant execute on function public.dogdoku_leaderboard() to anon, authenticated;
+
+-- ---------------------------------------------------------------- how many players have beaten a level
+-- (added later: run this file again to get it; the game hides the counts until it exists)
+-- solved: players past this level; players: everyone who has played the Dog Path.
+create or replace function public.dogdoku_level_info(p_level int)
+returns jsonb
+language sql stable security definer set search_path = public as $$
+  select jsonb_build_object(
+    'solved', count(*) filter (where level > p_level),
+    'players', count(*))
+  from dogdoku_progress where plays > 0;
+$$;
+grant execute on function public.dogdoku_level_info(int) to anon, authenticated;

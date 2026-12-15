@@ -132,6 +132,15 @@ let G = null, P = null;  // P is the puzzle (made again from the seed, so it isn
 let screen = 'menu';
 let tool = 'find';
 
+// A saved game still matches its puzzle (puzzles are made again from the seed, and a newer
+// version of the game can make a different puzzle for the same level).
+function stillFits(g) {
+  if (!g || g.over) return false;
+  try {
+    const p = puzzleFor(g);
+    return g.breeds?.length === p.n && g.found.every((i) => p.dogs.includes(i)) && g.bad.every((i) => i < p.n * p.n && !p.dogs.includes(i));
+  } catch { return false; }
+}
 function puzzleFor(g) { return g.mode === 'practice' ? D.practicePuzzle(g.diff, g.seed) : D.levelPuzzle(g.level); }
 function newGame(mode, opt = {}) {
   const g = { mode, level: opt.level || 0, diff: opt.diff || '', seed: opt.seed || 0, found: [], marks: [], bad: [], lives: LIVES, hints: HINTS, hintCell: -1, secs: 0 };
@@ -150,7 +159,7 @@ function saveGame() {
 }
 function startGame(g) {
   G = g; P = puzzleFor(g); t0 = Date.now(); tool = 'find';
-  screen = 'play'; saveGame(); render();
+  screen = 'play'; saveGame(); render(); showLevelInfo();
   // closed the page right as the level ended: finish it now
   if (G.found.length === P.n) { G.over = true; winLevel(); return; }
   if (G.lives <= 0) { G.over = true; loseLevel(); return; }
@@ -205,6 +214,10 @@ function render() {
   $('top').innerHTML = topBar();
   const v = $('view');
   if (screen === 'play' && G) { v.innerHTML = playHTML(); drawBoard(); return; }
+  if (screen === 'menu' && account.user && !levelInfo.has(progress.level)) {
+    const L = progress.level;
+    fetchLevelInfo(L).then((i) => { if (i && screen === 'menu' && progress.level === L) render(); });
+  }
   v.innerHTML = `<div class="wrap">${screen === 'book' ? bookHTML() : screen === 'badges' ? badgesHTML() : menuHTML()}</div>`;
 }
 
@@ -218,6 +231,7 @@ function playHTML() {
     <div class="side">
       <div class="status"><div class="hearts" id="hearts">${heartsHTML()}</div>${streak}</div>
       ${tip}
+      ${G.mode !== 'practice' && account.user ? '<div class="tip" id="lvlInfo" hidden></div>' : ''}
       <div class="lineup" id="lineup"></div>
       <div class="tools">
         <div class="seg"><button class="${tool === 'find' ? 'on' : ''}" data-a="tool" data-v="find">🐶 Find</button><button class="${tool === 'mark' ? 'on' : ''}" data-a="tool" data-v="mark">✖️ Mark</button></div>
@@ -425,6 +439,11 @@ function winLevel() {
     extra = `<div class="streakline">🔥 ${progress.streak} level${progress.streak === 1 ? '' : 's'} in a row</div>
       <div class="streakline">⭐ ${progress.perfectStreak} perfect${progress.perfectStreak === 1 ? '' : 's'} in a row</div>
       <p class="soft" style="margin:4px 0">${[nextGoal('streak'), nextGoal('perfect')].filter(Boolean).map(esc).join('<br>')}</p>`;
+    if (G.solvedBefore != null) {
+      const n = G.solvedBefore + 1;
+      extra = `<div class="big1">${n === 1 ? `🥇 You're the first in the family to beat Level ${G.level}!` : `🏅 You're the ${ordinal(n)} player to beat Level ${G.level}!`}</div>` + extra;
+    }
+    levelInfo.delete(G.level); levelInfo.delete(progress.level);
   } else if (mode === 'practice') { noteSeen(); store(playKey('practice'), null); }
   const dancers = P.dogs.map((i, k) => dogSVG(breedAt(i).id, { cls: 'dance happy' }).replace('<svg ', `<svg style="--dd:${k * 0.08}s" `)).join('');
   document.querySelectorAll('#board .dog').forEach((d, k) => { d.style.setProperty('--dd', `${k * 0.1}s`); d.classList.add('dance', 'happy'); });
@@ -506,7 +525,7 @@ function menuHTML() {
     <p style="margin:6px 0 0;font-weight:800;font-size:19px">Find the hidden dogs! 🐾</p></div>`;
   const pp = load(playKey('practice'));
   const practice = `<div class="card"><h2>🎯 Quick play</h2>
-    ${pp && !pp.over && (pp.found?.length || pp.bad?.length) ? `<button class="btn huge blue" data-a="resumePractice" style="margin-bottom:10px">▶ Keep going (${esc(D.PRACTICE[pp.diff].label)})</button>` : ''}
+    ${pp && !pp.over && pp.diff in D.PRACTICE && (pp.found?.length || pp.bad?.length) ? `<button class="btn huge blue" data-a="resumePractice" style="margin-bottom:10px">▶ Keep going (${esc(D.PRACTICE[pp.diff].label)})</button>` : ''}
     <div class="diffs">${Object.entries(D.PRACTICE).map(([k, d]) => `<button data-a="practice" data-v="${k}" style="background:${DIFF_COLORS[k]}">${k === 'easy' ? '🐶' : k === 'medium' ? '🐕' : '🦮'} ${d.label}<small>${d.n}×${d.n}</small></button>`).join('')}</div>
     ${account.user ? '' : '<p class="note">🔑 Sign in to play the <b>Dog Path</b>: new levels every time, win streaks, ⭐ perfect streaks, badges and new dogs to meet!</p>'}</div>`;
   return `${hero}${account.user ? pathCard() : ''}${practice}
@@ -541,7 +560,7 @@ function pathCard() {
     </div>
     ${goals.length ? `<p class="soft" style="margin:0">${goals.map(esc).join('<br>')}</p>` : ''}
     ${L > 1 ? `<div class="row" style="margin-top:10px"><button class="btn small gray" data-a="replayPick">🔁 Replay a level</button></div>` : ''}
-    ${note}</div>`;
+    ${rankLine()}${note}</div>`;
 }
 const form = { signName: '', pin: '', showSignIn: false, msg: '' };
 function accountHTML() {
@@ -614,13 +633,13 @@ async function act(a, v) {
     case 'path': case 'nextLevel': {
       closePanel();
       const saved = load(playKey('path'));
-      startGame(saved && saved.level === progress.level && !saved.over ? saved : newGame('path', { level: progress.level }));
+      startGame(saved && saved.level === progress.level && stillFits(saved) ? saved : newGame('path', { level: progress.level }));
       return;
     }
     case 'replayPick': replayPicker(); return;
     case 'replay': closePanel(); startGame(newGame('replay', { level: +v })); return;
     case 'practice': closePanel(); startGame(newGame('practice', { diff: v })); return;
-    case 'resumePractice': startGame(load(playKey('practice'))); return;
+    case 'resumePractice': { const pp = load(playKey('practice')); startGame(stillFits(pp) ? pp : newGame('practice', { diff: pp?.diff in D.PRACTICE ? pp.diff : 'easy' })); return; }
     case 'retry': {
       closePanel();
       if (G.mode === 'path') startGame(newGame('path', { level: progress.level }));
@@ -648,6 +667,40 @@ document.addEventListener('input', (e) => { const f = e.target.dataset?.f; if (f
 document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.dataset?.f) act('signIn', '0'); });
 document.addEventListener('visibilitychange', () => { if (document.hidden) saveGame(); });
 addEventListener('pagehide', saveGame);
+
+/* ───────── how many family players have beaten a level (dogdoku_level_info in dogdoku.sql) ───────── */
+const levelInfo = new Map(); // level → { solved, players }
+async function fetchLevelInfo(L, fresh = false) {
+  if (!sb || !account.user) return null;
+  if (levelInfo.has(L) && !fresh) return levelInfo.get(L);
+  try {
+    const { data, error } = await sb.rpc('dogdoku_level_info', { p_level: L });
+    if (error || !data) return null;
+    levelInfo.set(L, data);
+    return data;
+  } catch { return null; }
+}
+function levelInfoText(L, info) {
+  if (!info) return '';
+  if (!info.solved) return `🌟 Nobody in the family has beaten Level ${L} yet. Be the first!`;
+  return `🐾 ${info.solved} of ${info.players} player${info.players === 1 ? '' : 's'} ${info.solved === 1 ? 'has' : 'have'} beaten Level ${L}.`;
+}
+// Fill in the line under the hearts once the count arrives.
+async function showLevelInfo() {
+  if (!G || G.mode === 'practice') return;
+  const L = G.level, info = await fetchLevelInfo(L);
+  const el = $('lvlInfo');
+  if (!el || !G || G.level !== L || !info) return;
+  if (G.mode === 'path') G.solvedBefore = info.solved;
+  el.textContent = levelInfoText(L, info); el.hidden = false;
+}
+const ordinal = (n) => n + (n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
+function rankLine() {
+  const info = levelInfo.get(progress.level);
+  if (!info || !info.players) return '';
+  const place = info.solved + 1;
+  return `<p class="note" style="background:#e7f5ff">🏆 You're <b>#${place}</b> of ${Math.max(info.players, place)} on the Dog Path${place === 1 ? ' — the furthest of anyone!' : `. ${info.solved} player${info.solved === 1 ? ' is' : 's are'} further along.`}</p>`;
+}
 
 /* ───────── the family account: send results, fetch progress ───────── */
 const missingFn = (e) => /PGRST202|could not find the function|does not exist|schema cache/i.test(`${e?.code} ${e?.message}`);

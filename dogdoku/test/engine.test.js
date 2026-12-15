@@ -26,6 +26,11 @@ for (const L of [...Array(150).keys()].map((i) => i + 1).concat([151, 152, 155, 
   const p = D.levelPuzzle(L), sp = D.levelSpec(L);
   checkPuzzle(p, sp.n);
   assert.ok(D.solveLogic(p.n, p.reg, sp.tier).solved, `level ${L} solvable by logic`);
+  if (sp.rules) { // no giveaway pens from level 20 on
+    const size = Array(p.n).fill(0); p.reg.forEach((g) => size[g]++);
+    assert.ok(Math.min(...size) >= sp.rules.minPen, `level ${L}: smallest pen ${Math.min(...size)}`);
+    assert.ok(size.filter((s) => s <= 2).length <= sp.rules.maxSmall, `level ${L}: too many small pens`);
+  }
   if (L <= 20) assert.deepStrictEqual(D.levelPuzzle(L).reg, p.reg, 'levels are repeatable');
   const br = D.breedsForLevel(L, 24);
   assert.strictEqual(br.length, p.n); assert.strictEqual(new Set(br).size, p.n);
