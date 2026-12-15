@@ -86,8 +86,9 @@ function newGame(opts) {
     v: 1, rng: (opts.seed >>> 0) || ((Math.random() * 2 ** 32) >>> 0),
     target: opts.target || 10, friendly: opts.friendly !== false,
     players: opts.players.map((p, i) => ({
+      ...p, // extra fields from the screen (account id, online seat info) ride along
       name: p.name || 'Player ' + (i + 1), kind: p.kind || 'human', level: p.level || 'smart', color: p.color || COLORS[i],
-      hand: zero(), cards: [], rangers: 0, left: { ...PIECES },
+      hand: zero(), cards: [], rangers: 0, left: { ...PIECES }, st: { bought: 0, trades: 0 },
     })),
     tiles: [], harbors: [], robber: 0, houses: {}, roads: {},
     bank: { wood: 19, brick: 19, wheat: 19, wool: 19, stone: 19 },
@@ -397,6 +398,7 @@ function apply(s, a) {
       pay(s, p, COST.card);
       const t = s.deck.pop();
       pl.cards.push({ t, r: s.round });
+      if (pl.st) pl.st.bought++;
       log(s, `🎁 ${pl.name} bought a surprise card.`);
       s.bought = t;
       checkWin(s);
@@ -449,6 +451,8 @@ function apply(s, a) {
       if (!has(pl.hand, a.give)) return err('You don’t have those cards.');
       if (!has(o.hand, a.get)) return err(`${o.name} doesn’t have those cards.`);
       for (const r of RES) { const g = a.give[r] || 0, t = a.get[r] || 0; pl.hand[r] += t - g; o.hand[r] += g - t; }
+      if (pl.st) pl.st.trades++;
+      if (o.st) o.st.trades++;
       log(s, `🤝 ${pl.name} gave ${o.name} ${fmt(a.give)} for ${fmt(a.get)}.`);
       return { ok: true };
     }

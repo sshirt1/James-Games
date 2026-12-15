@@ -1,69 +1,723 @@
-// Island Builders: the screen. Rules live in engine.js (window.IB).
-(function () {
-'use strict';
-const { RES, RES_EMOJI, RES_NAME, COST, CARDS } = IB;
-const SAVE_KEY = 'islandBuilders.v1';
-const SETUP_KEY = 'islandBuilders.setup';
+// Island Builders: the screen, controls and online play. The rules and computer players live in engine.js (window.IB).
+// On one device: people (pass-and-play) and computer players. Online: 2–4 seats, people on their own devices
+// (plus computers if the host adds them); the host's browser runs the game and the others connect to it over
+// PeerJS, like Yaniv. Sign-in, avatars, camera/mic and host tools reuse Pinochle's shared code.
+import { NetHost, NetClient, createPeer, randomCode, hostPeerId } from './net.js';
+import { account, signIn, signOut, verify, supabaseClient as sb } from '../pinochle/js/account.js';
+import { avatarHTML, wantAvatars, onAvatars, openAvatarBuilder } from '../pinochle/js/avatar.js';
+import { Media } from '../pinochle/js/media.js';
+import { HostTools, TurnClock, TURN_TIMES, TURN_DEFAULT, okTurnTime } from '../pinochle/js/hosttools.js';
+
+const { RES, RES_EMOJI, COST, CARDS } = IB;
+const KEY = 'islandBuilders.v1', ONLINE_KEY = 'islandBuilders.online.v1', SETUP_KEY = 'islandBuilders.setup';
+const NAME_KEY = 'islandBuilders.name', TOKEN_KEY = 'islandBuilders.token';
+const DONE_KEY = 'islandBuilders.reported', PENDING_KEY = 'islandBuilders.pendingReports';
 const $ = (id) => document.getElementById(id);
-const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const TILE = {
   wood: { fill: '#2f9e44', icon: '🌲' }, brick: { fill: '#c8643b', icon: '🧱' }, wheat: { fill: '#f2c94c', icon: '🌾' },
   wool: { fill: '#94d82d', icon: '🐑' }, stone: { fill: '#9aa5b1', icon: '⛰️' }, desert: { fill: '#e9d8a6', icon: '🌵' },
 };
 const BOT_NAMES = ['Robo Rita', 'Captain Bolt', 'Ziggy', 'Professor Pip'];
-const U = 100; // board units per hex size
+const MAX = 4, U = 100;
+const zero = () => IB.zero();
 
-let S = null;          // the game state
-let ui = 'menu';       // pop-up: 'menu' | 'setup' | 'help' | 'confirmNew' | 'cover' | 'discard' | 'steal' | 'trade' | 'card' | 'over' | 'gameMenu' | null
-let mode = null;       // build mode in the main phase: 'road' | 'house' | 'castle'
-let pick = null;       // a chosen spot waiting for a second tap: { kind, id }
-let viewer = null;     // whose cards are shown
-let cover = null;      // the person the iPad should be passed to
-let botTimer = null;
-let hot = null;        // number just rolled (to flash the tiles)
-let flash = null;      // cards just gained by the viewer
-let rolling = false;
-const T = {};          // pop-up scratch (trade picks, discard picks, ...)
-
-// ── save and load ──
-function save() { try { if (S) localStorage.setItem(SAVE_KEY, JSON.stringify(S)); } catch (e) { /* full */ } }
-function loadSave() { try { const s = JSON.parse(localStorage.getItem(SAVE_KEY)); return s && s.v === 1 && s.phase !== 'over' ? s : null; } catch (e) { return null; } }
+function loadJSON(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }
 function setupOpts() {
-  let o = null;
-  try { o = JSON.parse(localStorage.getItem(SETUP_KEY)); } catch (e) { /* */ }
-  if (!o || !Array.isArray(o.seats)) {
-    o = { n: 4, target: 10, friendly: true, seats: [
-      { name: 'You', kind: 'human', level: 'smart' }, { name: BOT_NAMES[0], kind: 'bot', level: 'easy' },
-      { name: BOT_NAMES[1], kind: 'bot', level: 'easy' }, { name: BOT_NAMES[2], kind: 'bot', level: 'easy' }] };
-  }
-  return o;
+  const o = loadJSON(SETUP_KEY);
+  if (o && Array.isArray(o.seats) && o.seats.length === 4) return o;
+  return { n: 4, target: 10, friendly: true, turnTime: TURN_DEFAULT, seats: [
+    { name: 'You', kind: 'human', level: 'smart' }, { name: BOT_NAMES[0], kind: 'bot', level: 'easy' },
+    { name: BOT_NAMES[1], kind: 'bot', level: 'easy' }, { name: BOT_NAMES[2], kind: 'bot', level: 'easy' }] };
 }
-let OPTS = setupOpts();
+const OPTS = setupOpts();
 const saveOpts = () => { try { localStorage.setItem(SETUP_KEY, JSON.stringify(OPTS)); } catch (e) { /* */ } };
+const form = { name: localStorage.getItem(NAME_KEY) || '', code: '', signName: '', pin: '', showSignIn: false };
+if (!localStorage.getItem(TOKEN_KEY)) localStorage.setItem(TOKEN_KEY, Math.random().toString(36).slice(2) + Date.now().toString(36));
+const myToken = localStorage.getItem(TOKEN_KEY);
+const newId = () => 'ib-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
 
-const humans = () => (S ? S.players.map((p, i) => i).filter((i) => S.players[i].kind === 'human') : []);
+let S = null;          // the game (on a joined device: the host's copy with other people's cards hidden)
+// Pop-up chosen by a tap: 'menu' | 'setup' | 'online' | 'stats' | 'help' | 'gameMenu' | 'confirmNew' | 'confirmLeave'
+// | 'trade' | 'card' | null. Other pop-ups (pass the iPad, give back cards, take a card, a trade offer, the winner)
+// come from the game itself.
+let ui = 'menu', uiBack = null;
+let mode = null;       // build mode: 'road' | 'house' | 'castle'
+let pick = null;       // a chosen spot waiting for a second tap: { kind, id }
+let viewer = null;     // on one device with several people: whose cards are showing
+let botTimer = 0, hot = null, hotTimer = 0, rolling = false, flash = null, seenSeq = null, overSeen = null;
+let statsView = null, lastReport = '';
+const T = { give: zero(), get: zero(), bg: null, card: null, picks: [], discard: zero(), asking: null };
+
+// Online state. mode: 'offline', 'host' or 'client'.
+const NET = { mode: 'offline', seat: 0, code: '', peer: null, net: null, lobby: null, msg: '', busy: false, lost: false,
+  opts: { target: OPTS.target, friendly: OPTS.friendly }, turnTime: okTurnTime(OPTS.turnTime) ? OPTS.turnTime : TURN_DEFAULT };
+const online = () => NET.mode !== 'offline';
+const myName = () => (account.user?.name || form.name || '').trim().slice(0, 14);
+
 const isHuman = (p) => S.players[p].kind === 'human';
-const face = (p) => (isHuman(p) ? '😀' : '🤖');
+const humans = () => (S ? S.players.map((_, i) => i).filter(isHuman) : []);
 const nm = (p) => esc(S.players[p].name);
+function faceHTML(k) {
+  const p = S.players[k];
+  return avatarHTML(p.kind === 'bot' && !p.sub ? null : p.userId, p.kind === 'bot' && !p.sub ? '🤖' : '😀');
+}
+// The seat this device shows.
+function me() {
+  if (!S) return null;
+  if (online()) return S.players[NET.seat] ? NET.seat : null;
+  const hs = humans();
+  return hs.length === 1 ? hs[0] : viewer;
+}
+// On one device: the person who must act now (for the "pass the iPad" screen).
+function actorNow() {
+  if (!S || S.phase === 'over') return null;
+  if (S.phase === 'discard') { const ps = Object.keys(S.discard).map(Number).filter(isHuman); return ps.length ? ps[0] : null; }
+  return isHuman(S.turn) ? S.turn : null;
+}
+const needCover = () => !online() && S && humans().length > 1 && actorNow() != null && viewer !== actorNow();
+const canAct = () => !!S && S.phase !== 'over' && S.phase !== 'discard' && isHuman(S.turn) && me() === S.turn && !needCover();
 
 function toast(msg, ms) {
   const t = $('toast'); t.innerHTML = msg; t.classList.add('show');
-  clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), ms || 2200);
+  clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), ms || 2400);
+}
+function save() {
+  try {
+    if (!S) return;
+    if (NET.mode === 'offline') localStorage.setItem(KEY, JSON.stringify(S));
+    else if (NET.mode === 'host') localStorage.setItem(ONLINE_KEY, JSON.stringify(S));
+  } catch (e) { /* storage full or private mode */ }
+}
+const savedGame = () => { const s = loadJSON(KEY); return s && s.v === 1 && s.phase !== 'over' ? s : null; };
+
+/* ───────── host tools, so nobody gets stuck ───────── */
+// The host picks a time for each turn (2 minutes to start). When it runs out, the computer finishes that
+// turn. A person who is taken out, or whose connection drops, is played by the computer until they rejoin.
+let turnUntil = 0;
+function clockKey() {
+  if (NET.mode !== 'host' || !S || !S.turnTime || S.phase === 'over') return '';
+  if (S.phase === 'discard') return Object.keys(S.discard).some((p) => isHuman(+p)) ? `${S.id}|d|${S.round}|${S.turn}` : '';
+  return isHuman(S.turn) ? `${S.id}|${S.turn}|${S.round}|${S.setup.i}` : '';
+}
+const turnClock = new TurnClock({ key: clockKey, seconds: () => S?.turnTime || 0, onTimeUp: turnTimeUp });
+function turnTimeUp() {
+  if (NET.mode !== 'host' || !S || S.phase === 'over') return;
+  if (S.phase === 'discard') {
+    for (const p of Object.keys(S.discard).map(Number)) if (isHuman(p)) { IB.apply(S, { type: 'discard', p, cards: IB.botDiscard(S, p) }); S.seq++; }
+    S.log.push('⏱️ Time’s up! The computer gave back cards.');
+    pump(); return;
+  }
+  const k = S.turn;
+  if (!isHuman(k)) return;
+  S.offer = null;
+  for (let i = 0; i < 300 && S.turn === k && S.phase !== 'over' && S.phase !== 'discard'; i++) {
+    const a = IB.botMove(S);
+    let r = a ? IB.apply(S, a) : { ok: false };
+    if (!r.ok) r = IB.apply(S, S.phase === 'main' ? { type: 'end' } : S.phase === 'roll' ? { type: 'roll' } : { type: 'skipRoads' });
+    if (!r.ok) break;
+    S.seq++;
+  }
+  S.ev = null; S.stolen = null;
+  S.log.push(`⏱️ Time’s up! The computer played for ${S.players[k].name}.`);
+  pump();
+}
+const tools = new HostTools({
+  before: $('menuBtn'),
+  code: () => NET.code,
+  rows: toolRows,
+  kickText: () => (S ? 'The computer plays for them from now on.' : 'They leave the room.'),
+  onKick: kick,
+});
+function toolRows() {
+  if (S) {
+    return S.players.map((p, k) => [p, k]).filter(([p, k]) => k !== NET.seat && (p.kind === 'human' || p.sub)).map(([p, k]) => ({
+      seat: k, name: p.name, avatar: avatarHTML(p.userId, '😀'),
+      status: p.sub ? '🤖 the computer plays for them until they come back' : S.turn === k && S.phase !== 'over' ? '👉 their turn' : '🙂 here',
+      canKick: !p.sub,
+    }));
+  }
+  return (NET.lobby || []).map((x, i) => [x, i]).filter(([x]) => !x.host && !x.bot).map(([x, i]) => ({ seat: i, name: x.name, avatar: avatarHTML(x.userId, '😀'), status: 'in the room', canKick: true }));
+}
+function kick(k) {
+  if (NET.mode !== 'host' || k === NET.seat) return;
+  const bye = { t: 'error', fatal: true, error: 'The host took you out of this game. You can join again with the code.' };
+  if (!S) {
+    const L = NET.lobby; if (!L?.[k] || L[k].host) return;
+    NET.net.kick(k, bye); removeLobby(k); pump(); return;
+  }
+  const p = S.players[k]; if (!p || p.sub || p.kind !== 'human') return;
+  NET.net.kick(k, bye);
+  toComputer(k, `🤖 ${p.name} is out. The computer plays for them until they come back.`);
+  pump();
+}
+function toComputer(k, msg) {
+  const p = S.players[k];
+  Object.assign(p, { away: true, peerId: null, cam: false, mic: false, kind: 'bot', sub: true });
+  if (S.offer && S.offer.ans[k] === 'wait') S.offer.ans[k] = 'no';
+  S.log.push(msg);
+}
+function renderHostTools() {
+  tools.show(NET.mode === 'host' && !!(S || NET.lobby));
+  tools.refresh();
+  const on = online() && S && turnUntil && S.phase !== 'over';
+  const who = S && S.phase === 'discard' ? 'Give back' : S ? (S.turn === me() ? 'Your turn' : S.players[S.turn].name) : '';
+  tools.clock(on ? turnUntil : 0, on ? who : '');
 }
 
-// ════════════ the board (SVG) ════════════
+/* ───────── running the game ───────── */
+function pump() {
+  clearTimeout(botTimer);
+  if (S && NET.mode !== 'client') {
+    if (S.phase === 'discard') {  // computers give back cards right away
+      for (const p of Object.keys(S.discard).map(Number)) if (!isHuman(p) && S.phase === 'discard' && S.discard[p]) { IB.apply(S, { type: 'discard', p, cards: IB.botDiscard(S, p) }); S.seq++; }
+    }
+    if (NET.mode === 'host') { S.turnEnds = turnClock.update(); turnUntil = S.turnEnds; }
+    if (S.phase !== 'over' && S.phase !== 'discard' && !isHuman(S.turn)) {
+      const wait = S.phase === 'setupHouse' || S.phase === 'setupRoad' ? 650 : S.phase === 'roll' ? 900 : 850;
+      botTimer = setTimeout(botStep, wait);
+    }
+  }
+  save();
+  broadcast();
+  render();
+  maybeReport();
+}
+const paused = () => !online() && ['menu', 'setup', 'help', 'gameMenu', 'confirmNew', 'stats', 'online'].includes(ui);
+function botStep() {
+  if (!S || NET.mode === 'client' || S.phase === 'over' || S.phase === 'discard' || isHuman(S.turn)) return;
+  if (paused()) { botTimer = setTimeout(botStep, 600); return; }
+  const a = IB.botMove(S);
+  if (a && !applyAction(null, a)) return;
+  console.warn('computer move failed', a);
+  const fb = S.phase === 'main' ? { type: 'end' } : S.phase === 'roll' ? { type: 'roll' } : S.phase === 'roads' ? { type: 'skipRoads' } : null;
+  if (fb) applyAction(null, fb);
+}
+const cleanHand = (h) => { const o = zero(); for (const r of RES) o[r] = Math.max(0, Math.min(19, Math.floor(+(h && h[r]) || 0))); return o; };
+
+// Apply one move. seat = the online seat that sent it, or null for this device (offline, or the host's computers).
+// Returns an error message, or null when it worked.
+function applyAction(seat, a) {
+  if (!S || !a) return 'No game.';
+  const local = seat == null;
+  switch (a.type) {
+    case 'offer': {
+      if (!local && seat !== S.turn) return 'Wait for your turn.';
+      if (S.phase !== 'main') return 'Not now.';
+      const give = cleanHand(a.give), get = cleanHand(a.get);
+      if (!IB.count(give) || !IB.count(get)) return 'Pick cards on both sides.';
+      if (!IB.has(S.players[S.turn].hand, give)) return 'You don’t have those cards.';
+      S.offer = { from: S.turn, give, get, ans: {} };
+      S.players.forEach((o, i) => {
+        if (i === S.turn) return;
+        S.offer.ans[i] = !IB.has(o.hand, get) ? 'cant' : o.kind === 'bot' ? (IB.botAccepts(S, i, S.turn, give, get) ? 'yes' : 'no') : 'wait';
+      });
+      break;
+    }
+    case 'answer': {
+      const who = local ? a.seat : seat;
+      if (!S.offer || S.offer.ans[who] !== 'wait') return 'That trade is gone.';
+      S.offer.ans[who] = a.yes && IB.has(S.players[who].hand, S.offer.get) ? 'yes' : 'no';
+      break;
+    }
+    case 'cancelOffer':
+      if (!local && seat !== S.turn) return 'Wait for your turn.';
+      S.offer = null; break;
+    default: {
+      if (a.type === 'trade') {
+        const o = S.offer;
+        if (!o || o.ans[a.to] !== 'yes') return 'They haven’t said yes.';
+        a = { type: 'trade', to: a.to, give: o.give, get: o.get };
+      }
+      let who = S.turn;
+      if (a.type === 'discard') { if (!local) a = { ...a, p: seat }; who = a.p; a.cards = cleanHand(a.cards); }
+      else if (!local && seat !== S.turn) return 'Wait for your turn.';
+      S.stolen = null;
+      const r = IB.apply(S, a);
+      if (!r.ok) return r.err;
+      S.offer = null;
+      S.ev = { type: a.type, seat: who, gains: S.gains, stolen: S.stolen, card: a.type === 'buyCard' ? S.bought : null, res: a.res || null };
+      S.stolen = null;
+    }
+  }
+  S.seq = (S.seq || 0) + 1;
+  pump();
+  return null;
+}
+function doAction(a) {
+  if (NET.mode === 'client') { NET.net.send({ t: 'act', a }); return true; }
+  const err = applyAction(online() ? NET.seat : null, a);
+  if (err) { toast('🙈 ' + esc(err)); render(); return false; }
+  return true;
+}
+
+/* ───────── what just happened (dice, cards gained, steals) ───────── */
+function effects() {
+  if (!S || S.seq === seenSeq) return;
+  const first = seenSeq == null;
+  seenSeq = S.seq;
+  const ev = S.ev, m = me();
+  if (first || !ev) return;
+  if (ev.type === 'roll' && S.dice) {
+    const n = S.dice[0] + S.dice[1];
+    hot = n === 7 ? null : n; rolling = true;
+    clearTimeout(hotTimer); hotTimer = setTimeout(() => { hot = null; render(); }, 2400);
+    setTimeout(() => { rolling = false; }, 600);
+    beep(520, 0.08); beep(700, 0.08, 0.08);
+    if (n === 7) toast('🦝 A 7! The raccoon wakes up!');
+  }
+  if (m != null && ev.gains && ev.gains[m] && IB.count(ev.gains[m])) {
+    flash = ev.gains[m];
+    toast(`${humans().length > 1 && !online() ? nm(m) : 'You'} got ${IB.fmt(ev.gains[m])}`);
+  }
+  if (ev.stolen && m != null) {
+    const st = ev.stolen;
+    if (st.from === m) toast(`🦝 ${nm(st.to)} took ${st.r ? 'your ' + RES_EMOJI[st.r] : 'a card'}!`, 2800);
+    else if (st.to === m) toast(`🦝 You took ${st.r ? RES_EMOJI[st.r] : 'a card'} from ${nm(st.from)}!`, 2800);
+  }
+  if (ev.type === 'buyCard' && ev.seat === m && ev.card) { const c = CARDS[ev.card]; toast(`🎁 You got ${c.emoji} ${c.name}!`, 2800); }
+  if (online() && canAct() && (ev.type === 'end' || ev.type === 'setupRoad')) ding();
+}
+
+/* ───────── online: host ───────── */
+function lobbySeat(extra) { return { name: 'Player', host: false, bot: false, level: 'smart', token: null, userId: null, peerId: null, cam: false, mic: false, ...extra }; }
+function shiftConns(from, delta) { for (const [c, s] of NET.net.conns) if (s >= from) NET.net.conns.set(c, s + delta); }
+function removeLobby(i) {
+  NET.lobby.splice(i, 1); shiftConns(i + 1, -1);
+  if (NET.seat > i) NET.seat--;
+}
+async function hostGame(resume) {
+  if (!resume && !myName()) { NET.msg = 'Type your name first.'; render(); return; }
+  NET.busy = true; NET.msg = resume ? `Re-opening room ${resume.online.code}…` : 'Making a room…'; render();
+  try {
+    let peer = null, code = resume ? resume.online.code : '';
+    for (let i = 0; i < (resume ? 8 : 4) && !peer; i++) {
+      if (!resume) code = randomCode();
+      try { peer = await createPeer(hostPeerId(code)); } catch (e) {
+        if (e.type !== 'unavailable-id') throw e;
+        if (resume) await new Promise((r) => setTimeout(r, 3000));
+      }
+    }
+    if (!peer) throw new Error('Could not re-open the room. Try again in a minute.');
+    leaveOnline(true);
+    Object.assign(NET, { mode: 'host', code, peer, msg: '', lost: false });
+    NET.net = new NetHost(peer, code, { onJoin: hostOnJoin, onJoined: () => pump(), onMessage: hostOnMessage, onLeave: hostOnLeave });
+    setupMedia(peer);
+    if (resume) {
+      S = resume; NET.lobby = null; NET.seat = S.online.hostSeat ?? 0;
+      S.players.forEach((p, k) => {
+        p.cam = false; p.mic = false;
+        if (k === NET.seat) Object.assign(p, { peerId: peer.id, away: false });
+        else if (p.kind === 'human') toComputer(k, `🤖 The computer plays for ${p.name} until they come back.`);
+      });
+      seenSeq = S.seq;
+    } else {
+      S = null; NET.seat = 0;
+      NET.lobby = [lobbySeat({ name: myName(), host: true, token: myToken, userId: account.user?.id || null, peerId: peer.id })];
+    }
+    ui = null; setURL({ host: code });
+    pump();
+  } catch (e) {
+    NET.msg = e.message || String(e);
+    if (resume) setURL({});
+  } finally { NET.busy = false; render(); }
+}
+function hostOnJoin(conn, msg) {
+  const name = String(msg.name || 'Player').trim().slice(0, 14) || 'Player';
+  const token = typeof msg.token === 'string' ? msg.token.slice(0, 40) : null;
+  const userId = typeof msg.userId === 'string' && /^[0-9a-f-]{36}$/i.test(msg.userId) ? msg.userId : null;
+  if (!S) {
+    const L = NET.lobby;
+    let i = L.findIndex((x) => token && x.token === token && !x.host);
+    if (i < 0) {
+      if (L.length >= MAX) {
+        // a computer gives up its seat for a person
+        const b = L.findIndex((x) => x.bot);
+        if (b < 0) return { error: 'This room is full (4 players).' };
+        removeLobby(b);
+      }
+      L.push(lobbySeat()); i = L.length - 1;
+    }
+    L[i] = lobbySeat({ name, token, userId, peerId: conn.peer });
+    return { seat: i };
+  }
+  const k = S.players.findIndex((p) => token && p.token === token && !p.host);
+  if (k < 0) return { error: 'This game has already started. Ask the host to start a new one.' };
+  const p = S.players[k];
+  Object.assign(p, { name, userId, peerId: conn.peer, away: false, cam: false, mic: false });
+  if (p.sub) { p.kind = 'human'; p.sub = false; }
+  S.log.push(`${name} is back!`);
+  return { seat: k };
+}
+function hostOnMessage(seat, msg, conn) {
+  if (msg.t === 'act') { const err = applyAction(seat, msg.a); if (err) NET.net.sendConn(conn, { t: 'error', error: err }); }
+  else if (msg.t === 'media') {
+    const x = S ? S.players[seat] : NET.lobby?.[seat];
+    if (x) { x.cam = !!msg.cam; x.mic = !!msg.mic; pump(); }
+  }
+}
+function hostOnLeave(seat) {
+  if (!S) { if (NET.lobby[seat]) { removeLobby(seat); pump(); } return; }
+  const p = S.players[seat]; if (!p || p.kind !== 'human') return;
+  toComputer(seat, `${p.name} left. The computer plays for them until they come back.`);
+  pump();
+}
+function startOnline() {
+  const L = NET.lobby;
+  if (L.length < 2) { toast('Wait for someone to join, or add a computer.'); return; }
+  const players = L.map((x, i) => ({ name: x.name, kind: x.bot ? 'bot' : 'human', level: x.level, color: IB.COLORS[i],
+    userId: x.bot ? null : x.userId, token: x.token, peerId: x.peerId, host: x.host, away: false, cam: x.cam, mic: x.mic }));
+  S = IB.newGame({ players, target: NET.opts.target, friendly: NET.opts.friendly });
+  Object.assign(S, { id: newId(), startedAt: Date.now(), seq: 0, ev: null, offer: null, turnTime: NET.turnTime });
+  S.online = { code: NET.code, hostSeat: L.findIndex((x) => x.host) };
+  NET.seat = S.online.hostSeat; NET.lobby = null;
+  turnClock.reset(); resetLocal(); seenSeq = 0; overSeen = null;
+  pump();
+}
+function backToLobby() {
+  NET.lobby = S.players.filter((p) => (p.kind === 'human' && !p.away) || p.host || (p.kind === 'bot' && !p.sub))
+    .map((p) => lobbySeat({ name: p.name, host: !!p.host, bot: p.kind === 'bot', level: p.level, token: p.token, userId: p.userId, peerId: p.peerId, cam: !!p.cam, mic: !!p.mic }));
+  for (const [c] of NET.net.conns) {
+    const i = NET.lobby.findIndex((x) => x.peerId === c.peer);
+    if (i >= 0) NET.net.conns.set(c, i); else NET.net.conns.delete(c);
+  }
+  NET.seat = NET.lobby.findIndex((x) => x.host);
+  NET.opts = { target: S.target, friendly: S.friendly };
+  NET.turnTime = S.turnTime ?? NET.turnTime;
+  S = null; ui = null; localStorage.removeItem(ONLINE_KEY);
+  pump();
+}
+// What each device gets: everything except other people's cards, the deck, the dice's future and join tokens.
+function viewFor(seat) {
+  const v = JSON.parse(JSON.stringify(S));
+  v.turnLeft = S.turnEnds ? Math.max(0, S.turnEnds - Date.now()) : 0;
+  v.players.forEach((p) => { delete p.token; });
+  if (v.phase === 'over') return v;
+  v.rng = 0; v.deck = v.deck.map(() => '?'); delete v.bought;
+  v.players.forEach((p, k) => {
+    if (k === seat) return;
+    const n = IB.count(p.hand);
+    p.hand = { ...zero(), wood: n }; p.hidden = true;
+    p.cards = p.cards.map((c) => ({ t: '?', r: c.r }));
+  });
+  if (v.ev) {
+    if (v.ev.seat !== seat) v.ev.card = null;
+    if (v.ev.stolen && v.ev.stolen.from !== seat && v.ev.stolen.to !== seat) v.ev.stolen.r = null;
+  }
+  return v;
+}
+function lobbyView() { return NET.lobby.map(({ name, host, bot, level, peerId, userId, cam, mic }) => ({ name, host, bot, level, peerId, userId, cam, mic })); }
+function broadcast() {
+  if (NET.mode !== 'host' || !NET.net) return;
+  if (S) NET.net.broadcast((seat) => ({ t: 'state', seat, S: viewFor(seat), code: NET.code }));
+  else if (NET.lobby) { const l = lobbyView(); NET.net.broadcast((seat) => ({ t: 'lobby', seat, lobby: l, opts: NET.opts, turnTime: NET.turnTime, code: NET.code })); }
+}
+
+/* ───────── online: joining someone's game ───────── */
+async function joinGame(code) {
+  code = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (!myName()) { NET.msg = 'Type your name first.'; render(); return; }
+  if (!/^[A-Z0-9]{5}$/.test(code)) { NET.msg = 'The room code has 5 letters and numbers.'; render(); return; }
+  NET.busy = true; NET.msg = `Joining ${code}…`; render();
+  let peer = null;
+  try {
+    peer = await createPeer();
+    const client = new NetClient(peer, code, {
+      name: myName(), token: myToken, userId: account.user?.id || null,
+      onMessage: clientOnMessage,
+      onClose: () => { if (NET.mode === 'client' && NET.net === client) { NET.lost = true; retries = 0; autoReconnect(); render(); } },
+    });
+    await client.connect();
+    leaveOnline(true);
+    Object.assign(NET, { mode: 'client', code, peer, net: client, msg: '', lost: false, seat: 0 });
+    setupMedia(peer);
+    setURL({ join: code });
+    ui = null;
+  } catch (e) {
+    try { peer?.destroy(); } catch (x) { /* */ }
+    NET.msg = e.message || String(e);
+  } finally { NET.busy = false; render(); }
+}
+let retryTimer = 0, retries = 0;
+function autoReconnect() {
+  clearTimeout(retryTimer);
+  if (!NET.lost || retries >= 40) return;
+  retryTimer = setTimeout(async () => {
+    if (!NET.lost) return;
+    retries++;
+    await joinGame(NET.code);
+    if (NET.lost) autoReconnect(); else retries = 0;
+  }, 4000);
+}
+function clientOnMessage(msg) {
+  switch (msg.t) {
+    case 'welcome': NET.seat = msg.seat; break;
+    case 'state': {
+      NET.seat = msg.seat; NET.code = msg.code; NET.lobby = null;
+      if (ui === 'menu' || ui === 'online') ui = null;
+      if (!S || S.id !== msg.S.id) { resetLocal(); seenSeq = msg.S.seq; }
+      S = msg.S;
+      turnUntil = S.turnLeft ? Date.now() + S.turnLeft : 0;
+      if (mode && !canAct()) mode = null;
+      render(); maybeReport();
+      break;
+    }
+    case 'lobby':
+      if (ui === 'menu' || ui === 'online') ui = null;
+      NET.seat = msg.seat; NET.code = msg.code; NET.lobby = msg.lobby; NET.opts = msg.opts || NET.opts; NET.turnTime = msg.turnTime ?? 0; S = null; render(); break;
+    case 'error': toast('🙈 ' + esc(msg.error));
+      if (msg.fatal) { leaveOnline(); NET.msg = msg.error; ui = 'online'; render(); }
+      break;
+  }
+}
+// Stop being online. quiet = about to connect again, so leave the screen alone.
+function leaveOnline(quiet) {
+  clearTimeout(botTimer);
+  if (NET.media) {
+    mediaWant = quiet && (NET.media.cam || NET.media.mic) ? { cam: NET.media.cam, mic: NET.media.mic } : null;
+    NET.media.stopAll(); NET.media = null;
+  }
+  try { NET.net?.close(); } catch (e) { /* */ }
+  try { NET.peer?.destroy(); } catch (e) { /* */ }
+  const was = NET.mode;
+  Object.assign(NET, { mode: 'offline', seat: 0, code: '', peer: null, net: null, lobby: null, lost: false });
+  turnUntil = 0; turnClock.reset();
+  if (quiet) return;
+  if (was === 'host') localStorage.removeItem(ONLINE_KEY);
+  setURL({});
+  S = savedGame(); resetLocal(); seenSeq = S ? S.seq : null;
+  ui = 'menu';
+  pump();
+}
+function resetLocal() { mode = null; pick = null; viewer = null; flash = null; lastReport = ''; Object.assign(T, { give: zero(), get: zero(), bg: null, discard: zero(), asking: null }); }
+
+/* ───────── online: camera and microphone (Pinochle's Media, as in Yaniv) ───────── */
+let mediaWant = null;
+function setupMedia(peer) {
+  NET.media = new Media(() => render());
+  NET.media.attach(peer);
+  if (mediaWant) { const w = mediaWant; mediaWant = null; NET.media.set(w).then(reportMedia, () => reportMedia()); }
+}
+function mediaPeople() {
+  if (S) return S.players.map((p, k) => ({ k, peerId: p.kind === 'human' && !p.away ? p.peerId : null, cam: p.cam, mic: p.mic }));
+  return (NET.lobby || []).map((x, k) => ({ k, peerId: x.bot ? null : x.peerId, cam: x.cam, mic: x.mic }));
+}
+function reportMedia() {
+  const cam = !!NET.media?.cam, mic = !!NET.media?.mic;
+  if (NET.mode === 'client') NET.net?.send({ t: 'media', cam, mic });
+  else if (NET.mode === 'host') { const x = S ? S.players[NET.seat] : NET.lobby?.[NET.seat]; if (x) { x.cam = cam; x.mic = mic; } pump(); }
+  render();
+}
+let mediaQueue = Promise.resolve();
+function toggleMedia(kind) {
+  mediaQueue = mediaQueue.then(async () => {
+    const m = NET.media; if (!m) return;
+    try { await m.set({ cam: m.cam, mic: m.mic, [kind]: !m[kind] }); } catch (e) { toast(esc(e.message)); }
+    if (NET.media === m) reportMedia();
+  });
+  return mediaQueue;
+}
+const vids = new Map();
+function renderMedia() {
+  const m = NET.media, people = online() && m ? mediaPeople() : [];
+  if (m) m.setTargets(people.map((x) => x.peerId).filter(Boolean));
+  const mine = S ? me() : NET.seat;
+  for (const x of people) {
+    const isMe = x.k === mine;
+    const stream = isMe ? (m.cam ? m.local : null) : (x.cam && x.peerId ? m.remote.get(x.peerId) : null);
+    const spot = stream && stream.getVideoTracks().length ? document.querySelector(`[data-vid="${x.k}"]`) : null;
+    let v = vids.get(x.k);
+    if (!spot) { if (v) { v.parentElement?.classList.remove('has-video'); v.srcObject = null; v.remove(); vids.delete(x.k); } continue; }
+    if (!v) { v = document.createElement('video'); v.autoplay = true; v.muted = true; v.playsInline = true; v.setAttribute('playsinline', ''); v.className = 'cam'; vids.set(x.k, v); }
+    v.classList.toggle('mirror', isMe);
+    if (v.srcObject !== stream) v.srcObject = stream;
+    if (v.parentElement !== spot) { v.parentElement?.classList.remove('has-video'); spot.append(v); spot.classList.add('has-video'); }
+    v.play().catch(() => {});
+  }
+  for (const [k, v] of vids) if (!people.some((x) => x.k === k)) { v.parentElement?.classList.remove('has-video'); v.srcObject = null; v.remove(); vids.delete(k); }
+  const box = $('audio');
+  const want = new Map(m ? [...m.remote].filter(([id, st]) => st.getAudioTracks().length && people.some((x) => x.peerId === id && x.mic)) : []);
+  for (const el of [...box.children]) { if (!want.has(el.dataset.peer) || el.srcObject !== want.get(el.dataset.peer)) el.remove(); else want.delete(el.dataset.peer); }
+  for (const [id, stream] of want) {
+    const a = document.createElement('audio');
+    a.autoplay = true; a.setAttribute('playsinline', ''); a.dataset.peer = id; a.srcObject = stream;
+    box.append(a); a.play().catch(() => {});
+  }
+  const show = online() && !!m;
+  $('micBtn').style.display = show ? '' : 'none';
+  $('camBtn').style.display = show ? '' : 'none';
+  $('micBtn').textContent = m?.mic ? '🎤' : '🔇';
+  $('camBtn').textContent = m?.cam ? '📷' : '🚫';
+  $('micBtn').classList.toggle('on', !!m?.mic);
+  $('camBtn').classList.toggle('on', !!m?.cam);
+}
+const mediaTags = (x) => (x?.mic ? ' 🎤' : '') + (x?.cam ? ' 📷' : '');
+function setURL(params) {
+  const u = new URL(location.href); u.search = '';
+  for (const [k, v] of Object.entries(params)) u.searchParams.set(k, v);
+  for (const k of ['peerHost', 'peerPort', 'peerPath', 'peerSecure']) { const v = new URLSearchParams(location.search).get(k); if (v) u.searchParams.set(k, v); }
+  history.replaceState(null, '', u);
+}
+function shareLink() {
+  const u = new URL(location.href); u.search = '';
+  u.searchParams.set('join', NET.code);
+  for (const k of ['peerHost', 'peerPort', 'peerPath', 'peerSecure']) { const v = new URLSearchParams(location.search).get(k); if (v) u.searchParams.set(k, v); }
+  return u.toString();
+}
+
+/* ───────── sounds ───────── */
+let actx = null;
+function beep(freq, len, when = 0) {
+  try {
+    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+    const o = actx.createOscillator(), g = actx.createGain(), t = actx.currentTime + when;
+    o.frequency.value = freq; o.type = 'triangle';
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.2, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+    o.connect(g); g.connect(actx.destination); o.start(t); o.stop(t + len + 0.05);
+  } catch (e) { /* no sound */ }
+}
+document.addEventListener('pointerdown', () => { try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); actx.resume(); } catch (e) { /* */ } });
+function ding() { beep(880, 0.15); beep(1320, 0.2, 0.12); }
+
+/* ───────── stats (family accounts, like Yaniv) ───────── */
+function places() {
+  const pts = S.players.map((_, k) => IB.points(S, k));
+  const order = S.players.map((_, k) => k).sort((a, b) => (a === S.winner ? -1 : b === S.winner ? 1 : pts[b] - pts[a]));
+  const place = [];
+  order.forEach((k, i) => { place[k] = i > 0 && k !== S.winner && order[i - 1] !== S.winner && pts[order[i - 1]] === pts[k] ? place[order[i - 1]] : i + 1; });
+  return place;
+}
+// The seat whose stats this device sends: online, my seat; on one device, the seat with my account.
+function statsSeat() {
+  if (!S || !account.user) return null;
+  if (online()) return S.players[NET.seat]?.userId === account.user.id ? NET.seat : null;
+  const k = S.players.findIndex((p) => p.userId === account.user.id);
+  return k >= 0 ? k : null;
+}
+function maybeReport() {
+  if (!S || S.phase !== 'over' || !S.id || !account.user || !sb) return;
+  if (statsSeat() == null) return;
+  const done = loadJSON(DONE_KEY) || [];
+  if (done.includes(S.id)) { lastReport = lastReport || 'sent'; return; }
+  const pl = places();
+  const g = {
+    id: S.id, mode: online() ? 'online' : 'offline', rounds: S.round, startedAt: S.startedAt, target: S.target,
+    players: S.players.map((p, k) => {
+      const b = Object.values(S.houses).filter((x) => x.p === k);
+      return {
+        userId: p.userId || null, name: p.name, isBot: p.kind === 'bot' && !p.sub, level: p.kind === 'bot' ? p.level : null,
+        points: IB.points(S, k), place: pl[k], houses: b.filter((x) => !x.castle).length, castles: b.filter((x) => x.castle).length,
+        roads: 15 - p.left.road, roadLen: IB.roadLength(S, k), longest: S.longest === k, army: S.army === k, rangers: p.rangers,
+        stars: p.cards.filter((c) => c.t === 'star').length, bought: p.st?.bought || 0, trades: p.st?.trades || 0,
+      };
+    }),
+  };
+  try { localStorage.setItem(DONE_KEY, JSON.stringify([...done, S.id].slice(-50))); } catch (e) { /* */ }
+  sendReport(g);
+}
+async function rpc(fn, args) {
+  if (!sb) throw new Error('Stats need the family games account system, which didn’t load. Check your internet.');
+  const { data, error } = await sb.rpc(fn, args);
+  if (error) throw error;
+  return data;
+}
+function statsError(e) {
+  const m = e?.message || String(e);
+  if (/could not find the function|does not exist|PGRST202|schema cache/i.test(m)) return 'Stats aren’t switched on yet. (One-time setup: run island-builders/supabase/island_builders.sql in the family Supabase project.)';
+  if (/failed to fetch|network|load failed/i.test(m)) return 'Could not reach the stats server. Check your internet.';
+  return m;
+}
+async function sendReport(g) {
+  lastReport = 'sending'; render();
+  try { await rpc('island_builders_report_game', { g }); lastReport = 'sent'; } catch (e) {
+    const msg = statsError(e);
+    if (!/only report games|Bad game|Need 2|Unknown player|Nobody/i.test(msg)) {
+      const pend = (loadJSON(PENDING_KEY) || []).filter((x) => x.id !== g.id);
+      try { localStorage.setItem(PENDING_KEY, JSON.stringify([...pend, g].slice(-20))); } catch (x) { /* */ }
+    }
+    lastReport = 'later';
+  }
+  render();
+}
+async function flushPending() {
+  if (!account.user || !sb) return;
+  const pend = loadJSON(PENDING_KEY) || [];
+  if (!pend.length) return;
+  const keep = [];
+  for (const g of pend) {
+    if (!g.players.some((p) => p.userId === account.user.id)) { keep.push(g); continue; }
+    try { await rpc('island_builders_report_game', { g }); } catch (e) { if (!/only report games|Bad game|Unknown player/i.test(e?.message || '')) keep.push(g); }
+  }
+  try { localStorage.setItem(PENDING_KEY, JSON.stringify(keep)); } catch (e) { /* */ }
+}
+function reportNote() {
+  if (!account.user) return account.enabled ? '<p class="soft" style="font-size:14px">🔑 Sign in from the start screen to keep stats for your games.</p>' : '';
+  if (statsSeat() == null) return '';
+  return { sending: '<p class="soft" style="font-size:14px">📊 Saving to your stats…</p>', sent: '<p class="soft" style="font-size:14px">📊 Saved to your stats!</p>', later: '<p class="soft" style="font-size:14px">📊 Couldn’t save to your stats right now. It will try again later.</p>' }[lastReport] || '';
+}
+async function openStats(userId) {
+  ui = 'stats'; statsView = { loading: true }; render();
+  await flushPending();
+  try {
+    const [d, lb] = await Promise.all([userId ? rpc('island_builders_stats', { p: userId }) : null, rpc('island_builders_leaderboard')]);
+    statsView = { d, lb: lb || [] };
+  } catch (e) { statsView = { err: statsError(e) }; }
+  if (ui === 'stats') render();
+}
+const pct = (x) => (x == null ? '—' : `${x}%`);
+const placeTxt = (n) => ['🥇', '🥈', '🥉'][n - 1] || `#${n}`;
+const day = (t) => (t ? new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '');
+function statsHTML() {
+  const v = statsView || {};
+  let h = '<h2>📊 Stats</h2>';
+  const back = '<div class="row"><button class="btn gray" data-a="go" data-v="menu">↩️ Back</button></div>';
+  if (v.loading) return h + '<p class="soft">Loading…</p>' + back;
+  if (v.err) return h + `<p class="note">${esc(v.err)}</p>` + back;
+  const d = v.d;
+  if (d) {
+    const s = d.summary, mine = account.user?.id === d.user.id;
+    h += `<h3>${avatarHTML(d.user.id, '😀')} ${esc(d.user.name)}${mine ? ' (you)' : ''}</h3>`;
+    if (!s.games) h += '<p class="soft">No finished games yet. A game counts when someone wins.</p>';
+    else {
+      h += `<div class="statgrid">
+        <div class="stat"><b>${s.wins} / ${s.games}</b><span>🏆 games won (${pct(s.winPct)})</span></div>
+        <div class="stat"><b>${s.avgPlace ?? '—'}</b><span>🎖️ average place</span></div>
+        <div class="stat"><b>${s.points}</b><span>⭐ points scored</span></div>
+        <div class="stat"><b>${s.houses}</b><span>🏠 houses standing at the end</span></div>
+        <div class="stat"><b>${s.castles}</b><span>🏰 castles built</span></div>
+        <div class="stat"><b>${s.longest}</b><span>🛤️ Longest Roads</span></div>
+        <div class="stat"><b>${s.army}</b><span>🛡️ Biggest Ranger Teams</span></div>
+        <div class="stat"><b>${s.bestRoad}</b><span>📏 longest road ever</span></div>
+        <div class="stat"><b>${s.trades}</b><span>🤝 trades with players</span></div>
+        <div class="stat"><b>${s.peopleWins} / ${s.peopleGames}</b><span>👥 wins with real people</span></div>
+      </div>`;
+      if (d.opponents.length) {
+        h += '<h4>Against each person</h4><table class="stable"><tr><th>Player</th><th>Games</th><th>You finished ahead</th><th>Behind</th></tr>'
+          + d.opponents.map((o) => `<tr><td><button class="link" data-a="statsOf" data-v="${esc(o.user_id)}">${esc(o.name)}</button></td><td>${o.games}</td><td>${o.ahead}</td><td>${o.behind}</td></tr>`).join('') + '</table>';
+      }
+      if (d.recent.length) {
+        h += '<h4>Recent games</h4><table class="stable"><tr><th>Date</th><th>Place</th><th>⭐</th><th>Table</th></tr>'
+          + d.recent.map((r) => `<tr><td>${day(r.ended_at)} ${r.mode === 'online' ? '🌐' : '📴'}</td><td>${placeTxt(r.place)}</td><td>${r.points}</td><td class="tbl">${r.table.map((p) => `${p.bot ? '🤖' : '😀'} ${esc(p.name)}`).join(', ')}</td></tr>`).join('') + '</table>';
+      }
+    }
+  } else if (account.enabled) h += '<p class="soft">🔑 Sign in from the start screen to get your own stats.</p>';
+  h += '<h4>Everyone</h4><table class="stable"><tr><th>Player</th><th>Wins</th><th>Win %</th><th>🏰</th></tr>'
+    + (v.lb.map((p) => `<tr><td><button class="link" data-a="statsOf" data-v="${esc(p.id)}">${esc(p.name)}</button></td><td>${p.wins} / ${p.games}</td><td>${pct(p.winPct)}</td><td>${p.castles}</td></tr>`).join('') || '<tr><td colspan="4" class="soft">Nobody has finished a game yet.</td></tr>') + '</table>';
+  h += `<div class="row">${d && account.user && d.user.id !== account.user.id ? '<button class="btn gray" data-a="stats">🙂 My stats</button>' : ''}<button class="btn gray" data-a="go" data-v="menu">↩️ Back</button></div>`;
+  return h;
+}
+
+/* ════════════ the board (SVG) ════════════ */
 function boardSVG() {
   const G = IB.geo(), sv = $('board');
   const V = (i) => [G.verts[i].x * U, G.verts[i].y * U];
-  const me = S.turn, human = isHuman(me) && !cover && ui == null;
+  const p = S.turn, tapping = canAct() && !modalShown;
   let h = '';
-  // sea and beach
   h += `<defs><radialGradient id="sea" cx="50%" cy="50%" r="60%"><stop offset="0" stop-color="#4dabf7"/><stop offset="1" stop-color="#1864ab"/></radialGradient></defs>`;
   h += `<rect x="-560" y="-520" width="1120" height="1040" rx="60" fill="url(#sea)"/>`;
   for (let k = 0; k < 7; k++) h += `<text x="${-470 + ((k * 157) % 900)}" y="${-440 + ((k * 263) % 880)}" font-size="30" class="emo" opacity=".35">〰️</text>`;
   const poly = (hx, sc) => { const pts = []; for (let i = 0; i < 6; i++) { const a = (Math.PI / 180) * (60 * i - 90); pts.push(((hx.x + Math.cos(a) * sc) * U).toFixed(1) + ',' + ((hx.y + Math.sin(a) * sc) * U).toFixed(1)); } return pts.join(' '); };
   G.hexes.forEach((hx) => { h += `<polygon class="beach" points="${poly(hx, 1.16)}"/>`; });
-  // harbors (piers + a boat sign)
   for (const hb of S.harbors) {
     const e = G.edges[hb.edge], hx = G.hexes[e.hexes[0]];
     const [ax, ay] = V(e.a), [bx, by] = V(e.b), mx = (ax + bx) / 2, my = (ay + by) / 2;
@@ -75,7 +729,6 @@ function boardSVG() {
     if (hb.type === 'any') h += `<text class="htx" x="${cx}" y="${cy - 5}" font-size="23">3:1</text><text class="htx" x="${cx}" y="${cy + 17}" font-size="16">⛵</text>`;
     else h += `<text class="emo" x="${cx}" y="${cy - 8}" font-size="26">${RES_EMOJI[hb.type]}</text><text class="htx" x="${cx}" y="${cy + 18}" font-size="17">2:1</text>`;
   }
-  // tiles
   G.hexes.forEach((hx, i) => {
     const t = S.tiles[i], x = hx.x * U, y = hx.y * U, tl = TILE[t.res];
     h += `<polygon class="hex${hot && t.num === hot ? ' hot' : ''}" points="${poly(hx, 0.985)}" fill="${tl.fill}"/>`;
@@ -86,20 +739,18 @@ function boardSVG() {
       else h += `<text class="emo" x="${x}" y="${y - 42}" font-size="50">${tl.icon}</text>`;
     }
     if (t.num) {
-      const red = t.num === 6 || t.num === 8, p = IB.pips(t.num);
+      const red = t.num === 6 || t.num === 8, pp = IB.pips(t.num);
       h += `<circle class="tok" cx="${x}" cy="${y + 26}" r="34"/><text class="tnum${red ? ' red' : ''}" x="${x}" y="${y + 20}">${t.num}</text>`;
-      for (let k = 0; k < p; k++) h += `<circle class="pip${red ? ' red' : ''}" cx="${x + (k - (p - 1) / 2) * 9}" cy="${y + 45}" r="3.4"/>`;
+      for (let k = 0; k < pp; k++) h += `<circle class="pip${red ? ' red' : ''}" cx="${x + (k - (pp - 1) / 2) * 9}" cy="${y + 45}" r="3.4"/>`;
     }
     if (rob) h += `<polygon class="dim" points="${poly(hx, 0.985)}"/><circle cx="${x}" cy="${y - 40}" r="34" fill="rgba(0,0,0,.45)"/><text class="emo" x="${x}" y="${y - 38}" font-size="52">🦝</text>`;
   });
-  // roads
   const roadLine = (e, color, cls) => {
     const ed = G.edges[e], [ax, ay] = V(ed.a), [bx, by] = V(ed.b);
     const x1 = ax + (bx - ax) * 0.17, y1 = ay + (by - ay) * 0.17, x2 = ax + (bx - ax) * 0.83, y2 = ay + (by - ay) * 0.83;
     return `<g class="${cls || ''}"><line class="road" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#1d1d1d" stroke-width="19"/><line class="road" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${color}" stroke-width="12"/></g>`;
   };
-  for (const [e, p] of Object.entries(S.roads)) h += roadLine(e, S.players[p].color);
-  // buildings
+  for (const [e, o] of Object.entries(S.roads)) h += roadLine(e, S.players[o].color);
   const bld = (v, color, castle, cls) => {
     const [x, y] = V(v);
     const d = castle ? 'M-24,14 L24,14 L24,-10 L17,-10 L17,-3 L10,-3 L10,-28 L4,-28 L4,-22 L-4,-22 L-4,-28 L-10,-28 L-10,-3 L-17,-3 L-17,-10 L-24,-10 Z'
@@ -107,13 +758,10 @@ function boardSVG() {
     return `<path class="bld ${cls || ''}" transform="translate(${x},${y}) scale(1.3)" d="${d}" fill="${color}"/>`;
   };
   for (const [v, b] of Object.entries(S.houses)) h += bld(v, S.players[b.p].color, b.castle);
-  // places to tap
-  if (human) {
-    const col = S.players[me].color;
-    const t = targets();
-    if (t.kind === 'hex') {
-      for (const i of t.ids) h += `<polygon class="hexTgt" data-hex="${i}" points="${poly(G.hexes[i], 0.92)}"/>`;
-    } else if (t.kind === 'edge') {
+  if (tapping) {
+    const col = S.players[p].color, t = targets();
+    if (t.kind === 'hex') for (const i of t.ids) h += `<polygon class="hexTgt" data-hex="${i}" points="${poly(G.hexes[i], 0.92)}"/>`;
+    else if (t.kind === 'edge') {
       for (const e of t.ids) {
         if (pick && pick.id === e) { h += roadLine(e, col, 'ghost'); continue; }
         const ed = G.edges[e], [ax, ay] = V(ed.a), [bx, by] = V(ed.b);
@@ -127,9 +775,8 @@ function boardSVG() {
       }
     }
     if (pick) {
-      // a big ✅ right where they tapped
       let x, y;
-      if (pick.kind === 'edge') { const ed = G.edges[pick.id]; [x, y] = V(ed.a); const [bx, by] = V(ed.b); x = (x + bx) / 2; y = (y + by) / 2; } else [x, y] = V(pick.id);
+      if (pick.kind === 'edge') { const ed = G.edges[pick.id]; const [ax, ay] = V(ed.a), [bx, by] = V(ed.b); x = (ax + bx) / 2; y = (ay + by) / 2; } else [x, y] = V(pick.id);
       h += `<g data-ok="1" style="cursor:pointer"><circle cx="${x}" cy="${y - 62}" r="34" fill="#2b8a3e" stroke="#fff" stroke-width="5"/><text x="${x}" y="${y - 60}" font-size="44" font-weight="900" fill="#fff" text-anchor="middle" dominant-baseline="central" data-ok="1">✓</text></g>`;
     }
   }
@@ -137,7 +784,6 @@ function boardSVG() {
   sv.setAttribute('preserveAspectRatio', 'xMidYMid meet');
   sv.innerHTML = h;
 }
-// what the person whose turn it is can tap on the board right now
 function targets() {
   const p = S.turn;
   switch (S.phase) {
@@ -153,125 +799,44 @@ function targets() {
   return { kind: null, ids: [] };
 }
 $('board').addEventListener('click', (ev) => {
-  if (!S || ui || cover || !isHuman(S.turn)) return;
+  if (!S || modalShown || !canAct()) return;
   const el = ev.target.closest('[data-hex],[data-edge],[data-vert],[data-ok]');
   if (!el) { if (pick) { pick = null; render(); } return; }
   if (el.dataset.ok) return confirmPick();
-  if (el.dataset.hex != null) return act({ type: 'robber', hex: Number(el.dataset.hex) });
+  if (el.dataset.hex != null) return doAction({ type: 'robber', hex: Number(el.dataset.hex) });
   const kind = el.dataset.edge != null ? 'edge' : 'vert', id = Number(el.dataset.edge != null ? el.dataset.edge : el.dataset.vert);
   if (pick && pick.kind === kind && pick.id === id) return confirmPick();
   pick = { kind, id }; render();
 });
 function confirmPick() {
   if (!pick) return;
-  const id = pick.id; pick = null;
+  const id = pick.id, m = mode; pick = null;
   const ph = S.phase;
-  if (ph === 'setupHouse') return act({ type: 'setupHouse', v: id });
-  if (ph === 'setupRoad') return act({ type: 'setupRoad', e: id });
-  if (ph === 'roads') return act({ type: 'road', e: id });
-  if (mode === 'road') return act({ type: 'road', e: id }, true);
-  if (mode === 'house') return act({ type: 'house', v: id }, true);
-  if (mode === 'castle') return act({ type: 'castle', v: id }, true);
+  if (ph === 'setupHouse') return doAction({ type: 'setupHouse', v: id });
+  if (ph === 'setupRoad') return doAction({ type: 'setupRoad', e: id });
+  if (ph === 'roads') return doAction({ type: 'road', e: id });
+  mode = null;
+  if (m === 'road') return doAction({ type: 'road', e: id });
+  if (m === 'house') return doAction({ type: 'house', v: id });
+  if (m === 'castle') return doAction({ type: 'castle', v: id });
 }
 
-// ════════════ doing things ════════════
-function act(a, endMode) {
-  const before = S.players.map((p) => ({ ...p.hand }));
-  const r = IB.apply(S, a);
-  if (!r.ok) { toast('🙈 ' + esc(r.err)); render(); return false; }
-  if (endMode) mode = null;
-  if (mode && !targets().ids.length) mode = null;
-  afterChange(before, a);
-  return true;
-}
-function afterChange(before, a) {
-  if (a && a.type === 'roll') {
-    const n = S.dice[0] + S.dice[1];
-    hot = n === 7 ? null : n; rolling = true;
-    setTimeout(() => { hot = null; render(); }, 2400);
-    setTimeout(() => { rolling = false; }, 600);
-  }
-  // show what the viewer gained
-  const v = viewerNow();
-  if (v != null && before) {
-    const g = {};
-    for (const r of RES) if (S.players[v].hand[r] > before[v][r]) g[r] = S.players[v].hand[r] - before[v][r];
-    flash = Object.keys(g).length ? g : null;
-    if (flash && a && (a.type === 'roll' || a.type === 'setupHouse')) toast(`${nm(v)} got ${IB.fmt(g)}`);
-    if (S.stolen && a && (a.type === 'robber' || a.type === 'steal')) {
-      const st = S.stolen;
-      if (st.from === v) toast(`🦝 ${nm(st.to)} took your ${RES_EMOJI[st.r]}!`, 2800);
-      else if (st.to === v) toast(`🦝 You took ${RES_EMOJI[st.r]} from ${nm(st.from)}!`, 2800);
-    }
-  }
-  S.stolen = null;
-  if (a && a.type === 'buyCard' && isHuman(S.turn)) { const c = CARDS[S.bought]; toast(`🎁 You got ${c.emoji} ${c.name}!`, 2800); }
-  save();
-  next();
-}
-function viewerNow() {
-  if (!S) return null;
-  const hs = humans();
-  if (S.phase !== 'over' && isHuman(S.turn)) return S.turn;
-  if (hs.length === 1) return hs[0];
-  return viewer;
-}
-// decide what happens next: a computer move, a pop-up for a person, or wait for a tap
-function next() {
-  clearTimeout(botTimer);
-  if (!S) return render();
-  if (S.phase === 'over') { ui = 'over'; mode = null; return render(); }
-  if (S.phase === 'discard') {
-    const ps = Object.keys(S.discard).map(Number);
-    const bot = ps.find((p) => !isHuman(p));
-    if (bot != null) { IB.apply(S, { type: 'discard', p: bot, cards: IB.botDiscard(S, bot) }); save(); return next(); }
-    const p = ps[0];
-    if (handOver(p)) return;
-    T.discard = IB.zero(); T.dp = p; ui = 'discard'; return render();
-  }
-  const p = S.turn;
-  if (!isHuman(p)) {
-    mode = null; pick = null;
-    render();
-    const slow = S.phase === 'setupHouse' || S.phase === 'setupRoad' ? 650 : S.phase === 'roll' ? 900 : 850;
-    botTimer = setTimeout(botStep, slow);
-    return;
-  }
-  if (handOver(p)) return;
-  if (S.phase === 'steal' && ui !== 'steal') ui = 'steal';
-  if (S.phase !== 'main') mode = null;
-  render();
-}
-// with more than one person, show a "pass the iPad" screen so cards stay secret
-function handOver(p) {
-  if (humans().length > 1 && viewer !== p) { cover = p; ui = 'cover'; render(); return true; }
-  viewer = p;
-  return false;
-}
-function botStep() {
-  if (!S || ui === 'menu' || ui === 'help' || ui === 'gameMenu' || ui === 'confirmNew' || ui === 'setup') { botTimer = setTimeout(botStep, 600); return; }
-  if (S.phase === 'over' || isHuman(S.turn) || S.phase === 'discard') return next();
-  const a = IB.botMove(S);
-  const before = S.players.map((pl) => ({ ...pl.hand }));
-  const r = IB.apply(S, a);
-  if (!r.ok) { IB.apply(S, S.phase === 'main' ? { type: 'end' } : S.phase === 'roll' ? { type: 'roll' } : a); }
-  afterChange(before, a);
-}
-
-// ════════════ the side panel ════════════
+/* ════════════ the side panel ════════════ */
 function statusText() {
-  if (!S) return '';
-  const p = S.turn, me = isHuman(p), who = me ? (humans().length > 1 ? nm(p) + ': ' : '') : nm(p) + ' ';
+  if (!S) return NET.lobby ? '🌐 Waiting for players…' : '';
+  const p = S.turn, mine = canAct() || (me() === p && isHuman(p));
+  const who = mine ? (humans().length > 1 && !online() ? nm(p) + ': ' : '') : nm(p) + ' ';
+  const away = S.players[p].sub ? ' 🤖' : '';
   switch (S.phase) {
-    case 'setupHouse': return me ? `🏠 ${who}tap a spot for a house` : `🏠 ${who}is picking a spot…`;
-    case 'setupRoad': return me ? `🛤️ ${who}tap a road next to it` : `🛤️ ${who}is building a road…`;
-    case 'roll': return me ? `🎲 ${who}roll the dice!` : `🎲 ${who}is rolling…`;
+    case 'setupHouse': return mine ? `🏠 ${who}tap a spot for a house` : `🏠 ${who}${away}is picking a spot…`;
+    case 'setupRoad': return mine ? `🛤️ ${who}tap a road next to it` : `🛤️ ${who}${away}is building a road…`;
+    case 'roll': return mine ? `🎲 ${who}roll the dice!` : `🎲 ${who}${away}is rolling…`;
     case 'discard': return '🦝 Too many cards! Give half back.';
-    case 'robber': return me ? `🦝 ${who}tap a tile for the raccoon` : `🦝 ${who}is moving the raccoon…`;
-    case 'steal': return me ? `🦝 ${who}take a card from someone` : `🦝 ${who}is taking a card…`;
-    case 'roads': return me ? `🛤️ ${who}tap a free road (${S.freeRoads} left)` : `🛤️ ${who}is building free roads…`;
+    case 'robber': return mine ? `🦝 ${who}tap a tile for the raccoon` : `🦝 ${who}is moving the raccoon…`;
+    case 'steal': return mine ? `🦝 ${who}take a card from someone` : `🦝 ${who}is taking a card…`;
+    case 'roads': return mine ? `🛤️ ${who}tap a free road (${S.freeRoads} left)` : `🛤️ ${who}is building free roads…`;
     case 'main':
-      if (!me) return `🔨 ${who}is building…`;
+      if (!mine) return `🔨 ${who}${away}is building…`;
       if (mode) return { road: '🛤️ Tap where the road goes', house: '🏠 Tap where the house goes', castle: '🏰 Tap a house to make it a castle' }[mode];
       return `🔨 ${who}build, trade, then ✅ Done`;
     case 'over': return `🏆 ${nm(S.winner)} wins!`;
@@ -280,30 +845,31 @@ function statusText() {
 }
 function costHTML(c) { return Object.entries(c).map(([r, n]) => RES_EMOJI[r].repeat(n)).join(''); }
 function sideHTML() {
-  const p = S.turn, me = isHuman(p) && !cover, pl = S.players[p], v = viewerNow();
+  const p = S.turn, act = canAct(), pl = S.players[p], v = needCover() ? null : me();
+  wantAvatars(S.players.map((x) => x.userId));
   let h = '<div class="box"><div class="plrs">';
   S.players.forEach((o, i) => {
     const vp = i === v || S.phase === 'over' ? IB.points(S, i) : IB.shownPoints(S, i);
-    h += `<div class="plr${i === p ? ' turn' : ''}"><div class="face" style="background:${o.color}">${face(i)}</div><div class="pn">${esc(o.name)}</div>
+    const tag = o.sub ? ' <small class="soft">🤖 for now</small>' : o.kind === 'bot' ? ` <small class="soft">${o.level === 'easy' ? '🐣' : '🦉'}</small>` : '';
+    h += `<div class="plr${i === p && S.phase !== 'over' ? ' turn' : ''}"><div class="face" data-vid="${i}" style="border-color:${o.color};background:${o.color}">${faceHTML(i)}</div>
+      <div class="pn">${esc(o.name)}${tag}${online() ? mediaTags(o) : ''}</div>
       <div class="st"><span class="vp">⭐${vp}</span><span title="cards">🃏${IB.count(o.hand)}</span>${o.cards.length ? `<span title="surprise cards">🎁${o.cards.length}</span>` : ''}
       ${S.longest === i ? '<span class="badge">🛤️+2</span>' : ''}${S.army === i ? '<span class="badge">🛡️+2</span>' : ''}</div></div>`;
   });
   h += `</div><div class="soft" style="text-align:center;font-size:14px;margin-top:4px">First to ${S.target} ⭐ wins</div></div>`;
 
-  // what's happening
-  h += '<div class="box">';
-  h += '<div class="srow">';
+  h += '<div class="box"><div class="srow">';
   if (S.dice) h += `<div class="dice"><div class="die${rolling ? ' roll' : ''}">${S.dice[0]}</div><div class="die${rolling ? ' roll' : ''}">${S.dice[1]}</div></div>`;
   h += `<div class="prompt">${statusText()}</div></div>`;
-  if (me) {
+  if (act) {
     if (S.phase === 'roll') h += `<div class="acts" style="margin-top:6px"><button class="act go wide" data-a="roll"><span class="e">🎲</span>Roll</button></div>`;
-    if (S.phase === 'roads') h += `<div class="acts" style="margin-top:6px"><button class="act gray wide" data-a="skipRoads" style="background:#4f6d80;box-shadow:0 5px 0 #2f4554">Skip</button></div>`;
+    if (S.phase === 'roads') h += `<div class="acts" style="margin-top:6px"><button class="act wide" data-a="skipRoads" style="background:#4f6d80;box-shadow:0 5px 0 #2f4554">Skip</button></div>`;
     if (pick) h += `<div class="acts" style="margin-top:6px"><button class="act green" data-a="ok" style="grid-column:span 2"><span class="e">✅</span>Build here</button><button class="act" data-a="unpick"><span class="e">✖️</span>No</button></div>`;
   }
+  if (S.phase === 'over') h += `<div class="acts" style="margin-top:6px"><button class="act go wide" data-a="showOver"><span class="e">🏆</span>Scores</button></div>`;
   h += '</div>';
 
-  // building and trading
-  if (me && S.phase === 'main') {
+  if (act && S.phase === 'main') {
     const can = (k) => IB.has(pl.hand, COST[k]);
     const dis = {
       road: !can('road') || !pl.left.road || !IB.roadSpots(S, p).length,
@@ -312,18 +878,17 @@ function sideHTML() {
       card: !can('card') || !S.deck.length,
     };
     h += '<div class="box"><div class="acts">';
-    h += `<button class="act${mode === 'road' ? ' on' : ''}" data-a="mode" data-m="road" ${dis.road ? 'disabled' : ''}><span class="e">🛤️</span>Road<small>${costHTML(COST.road)}</small></button>`;
-    h += `<button class="act${mode === 'house' ? ' on' : ''}" data-a="mode" data-m="house" ${dis.house ? 'disabled' : ''}><span class="e">🏠</span>House<small>${costHTML(COST.house)}</small></button>`;
-    h += `<button class="act${mode === 'castle' ? ' on' : ''}" data-a="mode" data-m="castle" ${dis.castle ? 'disabled' : ''}><span class="e">🏰</span>Castle<small>${costHTML(COST.castle)}</small></button>`;
+    h += `<button class="act${mode === 'road' ? ' on' : ''}" data-a="mode" data-v="road" ${dis.road ? 'disabled' : ''}><span class="e">🛤️</span>Road<small>${costHTML(COST.road)}</small></button>`;
+    h += `<button class="act${mode === 'house' ? ' on' : ''}" data-a="mode" data-v="house" ${dis.house ? 'disabled' : ''}><span class="e">🏠</span>House<small>${costHTML(COST.house)}</small></button>`;
+    h += `<button class="act${mode === 'castle' ? ' on' : ''}" data-a="mode" data-v="castle" ${dis.castle ? 'disabled' : ''}><span class="e">🏰</span>Castle<small>${costHTML(COST.castle)}</small></button>`;
     h += `<button class="act" data-a="buy" ${dis.card ? 'disabled' : ''}><span class="e">🎁</span>Surprise<small>${costHTML(COST.card)}</small></button>`;
     h += `<button class="act" data-a="trade" ${IB.count(pl.hand) ? '' : 'disabled'}><span class="e">🔄</span>Trade</button>`;
     h += `<button class="act green" data-a="end"><span class="e">✅</span>Done</button>`;
     h += '</div></div>';
   }
-  // cards in hand
-  if (v != null) {
+  if (v != null && S.players[v]) {
     const hand = S.players[v].hand;
-    h += `<div class="box"><h3><span>${humans().length > 1 ? nm(v) + '’s' : 'Your'} cards (${IB.count(hand)})</span></h3><div class="hand">`;
+    h += `<div class="box"><h3><span>${humans().length > 1 && !online() ? nm(v) + '’s' : 'Your'} cards (${IB.count(hand)})</span></h3><div class="hand">`;
     for (const r of RES) h += `<div class="card${hand[r] ? '' : ' zero'}${flash && flash[r] ? ' plus' : ''}"><span class="e">${RES_EMOJI[r]}</span><b>${hand[r]}</b></div>`;
     h += '</div>';
     const cards = S.players[v].cards;
@@ -333,102 +898,101 @@ function sideHTML() {
       for (const c of cards) { const k = c.t + (c.r < S.round || c.t === 'star' ? '' : '.new'); groups[k] = (groups[k] || 0) + 1; }
       for (const [k, n] of Object.entries(groups)) {
         const [t, nw] = k.split('.'), C = CARDS[t];
-        const can = me && v === p && !nw && t !== 'star' && !S.playedCard && (S.phase === 'main' || (S.phase === 'roll' && t === 'ranger'));
-        h += `<button class="dev${nw ? ' new' : ''}" data-a="card" data-c="${t}" ${can || t === 'star' || nw ? '' : 'disabled'}><span class="e">${C.emoji}</span>${C.name}${n > 1 ? ' ×' + n : ''}${nw ? ' (new)' : ''}</button>`;
+        if (!C) continue;
+        const can = act && v === p && !nw && t !== 'star' && !S.playedCard && (S.phase === 'main' || (S.phase === 'roll' && t === 'ranger'));
+        h += `<button class="dev${nw ? ' new' : ''}" data-a="card" data-v="${t}" ${can || t === 'star' || nw ? '' : 'disabled'}><span class="e">${C.emoji}</span>${C.name}${n > 1 ? ' ×' + n : ''}${nw ? ' (new)' : ''}</button>`;
       }
       h += '</div>';
     }
     h += '</div>';
   }
-
-  // the story so far
   h += '<div class="box"><h3>📜 What happened</h3><div class="log">' + S.log.slice(-6).reverse().map((l) => `<div>${esc(l)}</div>`).join('') + '</div></div>';
   return h;
 }
-$('side').addEventListener('click', (ev) => {
-  const b = ev.target.closest('[data-a]');
-  if (!b || b.disabled || !S || cover) return;
-  const a = b.dataset.a;
-  if (a === 'roll') return act({ type: 'roll' });
-  if (a === 'skipRoads') return act({ type: 'skipRoads' });
-  if (a === 'ok') return confirmPick();
-  if (a === 'unpick') { pick = null; return render(); }
-  if (a === 'mode') { mode = mode === b.dataset.m ? null : b.dataset.m; pick = null; return render(); }
-  if (a === 'buy') { mode = null; return act({ type: 'buyCard' }); }
-  if (a === 'end') { mode = null; pick = null; return act({ type: 'end' }); }
-  if (a === 'trade') { mode = null; pick = null; Object.assign(T, { bg: null, give: IB.zero(), get: IB.zero(), answers: null }); ui = 'trade'; return render(); }
-  if (a === 'card') { T.card = b.dataset.c; T.picks = []; ui = 'card'; return render(); }
-});
 
-// ════════════ pop-ups ════════════
-function resPicker(attr, opts) {
+/* ════════════ pop-ups ════════════ */
+function resPicker(a, opts) {
   return '<div class="pickrow">' + RES.map((r) => {
     const o = opts(r);
-    return `<button class="pk${o.on ? ' on' : ''}" data-${attr}="${r}" ${o.dis ? 'disabled' : ''}><span class="e">${RES_EMOJI[r]}</span>${o.label != null ? o.label : ''}${o.small ? `<small>${o.small}</small>` : ''}</button>`;
+    return `<button class="pk${o.on ? ' on' : ''}" data-a="${a}" data-v="${r}" ${o.dis ? 'disabled' : ''}><span class="e">${RES_EMOJI[r]}</span>${o.label != null ? o.label : ''}${o.small ? `<small>${o.small}</small>` : ''}</button>`;
   }).join('') + '</div>';
 }
-function modalHTML() {
-  switch (ui) {
+// Which pop-up to show now: one picked by a tap, or one the game needs.
+function currentModal() {
+  if (NET.lost && online()) return 'lost';
+  if ((ui === 'trade' || ui === 'card') && !(S && me() != null)) ui = null;
+  if (ui === 'trade' && !canAct()) { ui = null; T.asking = null; }
+  if (ui) return ui;
+  if (!S) return NET.lobby ? 'lobby' : 'menu';
+  if (needCover()) return 'cover';
+  const m = me();
+  if (S.phase === 'over') return overSeen === S.id ? null : 'over';
+  if (S.phase === 'discard' && m != null && S.discard[m] && (online() || viewer === m || humans().length === 1)) return 'discard';
+  if (S.phase === 'steal' && canAct()) return 'steal';
+  if (online() && S.offer && S.offer.ans[m] === 'wait') return 'offer';
+  return null;
+}
+function modalHTML(k) {
+  switch (k) {
+    case 'lost': return `<h2>📡 Lost the connection</h2><p>Trying to get back into room <b>${esc(NET.code)}</b>…</p>
+      <div class="row"><button class="btn go" data-a="reconnect">🔄 Try now</button><button class="btn gray" data-a="leave">🚪 Leave</button></div>`;
     case 'menu': {
-      const saved = S && S.phase !== 'over' ? S : loadSave();
-      let h = `<div style="font-size:72px">🏝️</div><h2 class="title">Island Builders</h2><p class="soft">Build roads, houses and castles. Trade and grow your island!</p><div class="menugrid">`;
-      if (saved) h += `<button class="big green" data-m="continue">▶️ Keep playing<small>Round ${saved.round || 1} · ${saved.players.map((p) => esc(p.name)).join(', ')}</small></button>`;
-      h += `<button class="big go" data-m="newgame"${saved ? '' : ' style="grid-column:span 2"'}>🆕 New game<small>2–4 players</small></button></div>`;
-      h += `<div class="row"><button class="btn small gray" data-m="help">❓ How to play</button><a class="btn small gray" href="../">🏠 All games</a></div>`;
+      const saved = !online() && S && S.phase !== 'over' ? S : savedGame();
+      let h = `<div style="font-size:64px">🏝️</div><h2 class="title">Island Builders</h2><p class="soft">Build roads, houses and castles. Trade and grow your island!</p>${accountHTML()}`;
+      if (saved) h += `<button class="big green" data-a="continue" style="margin-top:10px">▶️ Keep playing<small>Round ${saved.round || 1} · ${saved.players.map((p) => esc(p.name)).join(', ')}</small></button>`;
+      h += `<div class="menugrid"><button class="big go" data-a="newgame">🤖 Play here<small>Computers, or pass the iPad</small></button>
+        <button class="big" data-a="go" data-v="online">🌐 Play online<small>Family on their own devices</small></button>
+        <button class="big" data-a="stats">📊 Stats<small>${account.user ? 'Your record and everyone’s' : 'Everyone’s record'}</small></button>
+        <button class="big" data-a="help">❓ How to play<small>Quick rules</small></button></div>`;
+      h += `<div class="row"><a class="btn small gray" href="../">🏠 All games</a></div>`;
       return h;
     }
     case 'setup': {
-      let h = '<h2>🆕 New island</h2>';
-      h += `<div class="opt"><span class="ol">👥 Players</span>${[2, 3, 4].map((n) => `<button class="chip${OPTS.n === n ? ' on' : ''}" data-n="${n}">${n}</button>`).join('')}</div>`;
+      let h = '<h2>🤖 Play here</h2>';
+      h += `<div class="opt"><span class="ol">👥 Players</span>${[2, 3, 4].map((n) => `<button class="chip${OPTS.n === n ? ' on' : ''}" data-a="setN" data-v="${n}">${n}</button>`).join('')}</div>`;
       for (let i = 0; i < OPTS.n; i++) {
         const s = OPTS.seats[i];
         h += `<div class="seat"><div class="face" style="background:${IB.COLORS[i]}">${s.kind === 'human' ? '😀' : '🤖'}</div>
-          <input class="txt" data-name="${i}" value="${esc(s.name)}" maxlength="14" aria-label="Name">
-          <button class="chip${s.kind === 'human' ? ' on' : ''}" data-kind="${i}" data-k="human">😀 Person</button>
-          <button class="chip${s.kind === 'bot' ? ' on' : ''}" data-kind="${i}" data-k="bot">🤖 Computer</button>
-          ${s.kind === 'bot' ? `<button class="chip${s.level === 'easy' ? ' on' : ''}" data-lvl="${i}" data-l="easy">🐣 Easy</button><button class="chip${s.level === 'smart' ? ' on' : ''}" data-lvl="${i}" data-l="smart">🦉 Smart</button>` : ''}</div>`;
+          <input class="txt" data-f="seat${i}" value="${esc(s.name)}" maxlength="14" aria-label="Name">
+          <button class="chip${s.kind === 'human' ? ' on' : ''}" data-a="kind" data-v="${i}:human">😀 Person</button>
+          <button class="chip${s.kind === 'bot' ? ' on' : ''}" data-a="kind" data-v="${i}:bot">🤖 Computer</button>
+          ${s.kind === 'bot' ? `<button class="chip${s.level === 'easy' ? ' on' : ''}" data-a="lvl" data-v="${i}:easy">🐣 Easy</button><button class="chip${s.level === 'smart' ? ' on' : ''}" data-a="lvl" data-v="${i}:smart">🦉 Smart</button>` : ''}</div>`;
       }
-      h += `<div class="opt"><span class="ol">⭐ Points to win</span>${[8, 10, 12].map((n) => `<button class="chip${OPTS.target === n ? ' on' : ''}" data-t="${n}">${n}${n === 8 ? ' (quick)' : ''}</button>`).join('')}</div>`;
-      h += `<div class="opt"><span class="ol">🦝 Friendly raccoon</span><button class="chip${OPTS.friendly ? ' on' : ''}" data-f="1">On</button><button class="chip${OPTS.friendly ? '' : ' on'}" data-f="0">Off</button>
-        <span class="soft" style="font-size:15px">On: the raccoon leaves players with 2 ⭐ or less alone.</span></div>`;
-      h += `<div class="row"><button class="btn gray" data-m="menu">⬅️ Back</button><button class="btn go" data-m="start">🏝️ Start!</button></div>`;
+      h += optionsHTML(OPTS, true, 'opt');
+      if (account.user) h += `<p class="soft" style="font-size:15px">📊 This game counts in ${esc(account.user.name)}’s stats (the first 😀 person).</p>`;
+      h += `<div class="row"><button class="btn gray" data-a="go" data-v="menu">⬅️ Back</button><button class="btn go" data-a="start">🏝️ Start!</button></div>`;
       return h;
     }
-    case 'confirmNew': return `<h2>Start a new island?</h2><p>The game you’re playing now will be lost.</p><div class="row"><button class="btn gray" data-m="menu">⬅️ No, go back</button><button class="btn red" data-m="setupForce">🆕 Yes, new game</button></div>`;
+    case 'online': return onlineHTML();
+    case 'lobby': return lobbyHTML();
+    case 'stats': return statsHTML();
+    case 'confirmNew': return `<h2>Start a new island?</h2><p>The game you’re playing now will be lost.</p><div class="row"><button class="btn gray" data-a="go" data-v="menu">⬅️ No, go back</button><button class="btn red" data-a="go" data-v="setup">🆕 Yes, new game</button></div>`;
+    case 'confirmLeave': return `<h2>Leave the online game?</h2><p>${NET.mode === 'host' ? 'You are the host: the game ends for everyone.' : 'You can come back with the same room code.'}</p><div class="row"><button class="btn gray" data-a="close">↩️ Stay</button><button class="btn go" data-a="leave">🚪 Leave</button></div>`;
     case 'gameMenu': return `<h2>☰ Menu</h2><p class="soft">Your game is saved. You can keep playing later.</p><div class="menugrid">
-      <button class="big green" data-m="close">▶️ Keep playing</button><button class="big" data-m="menu">🏝️ Start screen</button></div>
-      <div class="row"><button class="btn small gray" data-m="help">❓ How to play</button><a class="btn small gray" href="../">🏠 All games</a></div>`;
-    case 'cover': return `<div class="cover">📱</div><h2>Pass to ${nm(cover)}!</h2><p class="soft">${S.phase === 'discard' ? 'Too many cards: time to give some back.' : 'It’s your turn.'}</p>
-      <div class="row"><button class="btn go" data-m="uncover" style="background:${S.players[cover].color}">😀 I’m ${nm(cover)}. Go!</button></div>`;
+      <button class="big green" data-a="close">▶️ Keep playing</button><button class="big" data-a="go" data-v="menu">🏝️ Start screen</button></div>
+      <div class="row"><button class="btn small gray" data-a="help">❓ How to play</button><a class="btn small gray" href="../">🏠 All games</a></div>`;
+    case 'cover': { const c = actorNow(); return `<div class="cover">📱</div><h2>Pass to ${nm(c)}!</h2><p class="soft">${S.phase === 'discard' ? 'Too many cards: time to give some back.' : 'It’s your turn.'}</p>
+      <div class="row"><button class="btn go" data-a="uncover" data-v="${c}" style="background:${S.players[c].color}">😀 I’m ${nm(c)}. Go!</button></div>`; }
     case 'discard': {
-      const p = T.dp, need = S.discard[p], hand = S.players[p].hand, got = IB.count(T.discard);
-      let h = `<h2>🦝 Give back ${need} cards</h2><p>${nm(p)}, you have more than 7 cards. Tap the cards to give back.</p>`;
+      const p = me(), need = S.discard[p], hand = S.players[p].hand;
+      if (!IB.has(hand, T.discard) || IB.count(T.discard) > need) T.discard = zero();
+      const got = IB.count(T.discard);
+      let h = `<h2>🦝 Give back ${need} cards</h2><p>${humans().length > 1 ? nm(p) + ', you' : 'You'} have more than 7 cards. Tap the cards to give back.</p>`;
       h += resPicker('dc', (r) => ({ dis: hand[r] - T.discard[r] <= 0 || got >= need, label: hand[r] - T.discard[r] }));
       h += `<div class="lbl">Giving back: ${got} / ${need}</div>` + resPicker('du', (r) => ({ dis: !T.discard[r], label: T.discard[r] }));
-      h += `<div class="row"><button class="btn green" data-m="discardOk" ${got === need ? '' : 'disabled'}>✅ Give back</button></div>`;
+      h += `<div class="row"><button class="btn green" data-a="discardOk" ${got === need ? '' : 'disabled'}>✅ Give back</button></div>`;
       return h;
     }
     case 'steal': {
       const vs = IB.victims(S, S.robber);
-      return `<h2>🦝 Take a card from…</h2><div class="answers">${vs.map((v) => `<button class="btn" data-steal="${v}" style="background:${S.players[v].color}">${face(v)} ${nm(v)} · 🃏${IB.count(S.players[v].hand)}</button>`).join('')}</div>`;
+      return `<h2>🦝 Take a card from…</h2><div class="answers">${vs.map((v) => `<button class="btn" data-a="steal" data-v="${v}" style="background:${S.players[v].color}">${faceHTML(v)} ${nm(v)} · 🃏${IB.count(S.players[v].hand)}</button>`).join('')}</div>`;
     }
-    case 'card': {
-      const C = CARDS[T.card];
-      let h = `<div style="font-size:64px">${C.emoji}</div><h2>${C.name}</h2><p>${C.text}</p>`;
-      const pl = S.players[S.turn], playable = pl.cards.some((c) => c.t === T.card && c.r < S.round) && !S.playedCard && T.card !== 'star' && isHuman(S.turn) && viewerNow() === S.turn;
-      if (!playable) {
-        const why = T.card === 'star' ? 'It already counts for you. Shh, it’s a secret!' : pl.cards.some((c) => c.t === T.card && c.r < S.round) ? 'You can only play one surprise card each turn.' : 'New cards can be played from your next turn.';
-        return h + `<p class="soft">${why}</p><div class="row"><button class="btn" data-m="close">👍 OK</button></div>`;
-      }
-      if (T.card === 'plenty') {
-        h += `<p class="lbl">Pick 2 cards (${T.picks.length}/2)</p>` + resPicker('pp', (r) => ({ dis: T.picks.length >= 2 || S.bank[r] - T.picks.filter((x) => x === r).length <= 0, label: T.picks.filter((x) => x === r).length || '' }));
-        if (T.picks.length) h += `<p>${T.picks.map((r) => RES_EMOJI[r]).join(' ')} <button class="link chip" data-m="ppClear">↩️</button></p>`;
-      }
-      if (T.card === 'grab') h += '<p class="lbl">Pick one kind</p>' + resPicker('gp', (r) => ({ on: T.picks[0] === r }));
-      const ready = T.card === 'plenty' ? T.picks.length === 2 : T.card === 'grab' ? T.picks.length === 1 : true;
-      h += `<div class="row"><button class="btn gray" data-m="close">⬅️ Not now</button><button class="btn go" data-m="playCard" ${ready ? '' : 'disabled'}>${C.emoji} Play it!</button></div>`;
-      return h;
+    case 'offer': {
+      const o = S.offer;
+      return `<h2>🤝 ${nm(o.from)} wants to trade!</h2><p>You get <b style="font-size:26px">${IB.fmt(o.give)}</b></p><p>You give <b style="font-size:26px">${IB.fmt(o.get)}</b></p>
+        <div class="row"><button class="btn red" data-a="answer" data-v="0">❌ No thanks</button><button class="btn green" data-a="answer" data-v="1">✅ Yes!</button></div>`;
     }
+    case 'card': return cardHTML();
     case 'trade': return tradeHTML();
     case 'over': {
       const w = S.winner;
@@ -436,49 +1000,119 @@ function modalHTML() {
         const b = Object.values(S.houses).filter((x) => x.p === i);
         return { i, pts: IB.points(S, i), houses: b.filter((x) => !x.castle).length, castles: b.filter((x) => x.castle).length, stars: o.cards.filter((c) => c.t === 'star').length };
       }).sort((a, b) => b.pts - a.pts);
-      let h = `<div style="font-size:72px">🏆</div><h2>${nm(w)} wins!</h2><table class="score"><tr><th></th><th>⭐</th><th>🏠</th><th>🏰</th><th>🛤️</th><th>🛡️</th><th>🌟</th></tr>`;
-      for (const r of rows) h += `<tr><td style="text-align:left;font-weight:800">${face(r.i)} ${nm(r.i)}</td><td><b>${r.pts}</b></td><td>${r.houses}</td><td>${r.castles}</td><td>${S.longest === r.i ? '+2' : ''}</td><td>${S.army === r.i ? '+2' : ''}</td><td>${r.stars || ''}</td></tr>`;
-      h += `</table><div class="row"><button class="btn gray" data-m="close">🗺️ See island</button><button class="btn go" data-m="again">🔁 Play again</button><button class="btn" data-m="setupForce">🆕 New players</button></div>`;
+      let h = `<div style="font-size:64px">🏆</div><h2>${w === me() ? 'You win!' : nm(w) + ' wins!'}</h2><table class="score"><tr><th></th><th>⭐</th><th>🏠</th><th>🏰</th><th>🛤️</th><th>🛡️</th><th>🌟</th></tr>`;
+      for (const r of rows) h += `<tr><td style="text-align:left;font-weight:800">${faceHTML(r.i)} ${nm(r.i)}</td><td><b>${r.pts}</b></td><td>${r.houses}</td><td>${r.castles}</td><td>${S.longest === r.i ? '+2' : ''}</td><td>${S.army === r.i ? '+2' : ''}</td><td>${r.stars || ''}</td></tr>`;
+      h += `</table>${reportNote()}`;
+      if (NET.mode === 'client') h += '<p class="soft">⏳ The host can start another game.</p><div class="row"><button class="btn gray" data-a="seeIsland">🗺️ See island</button><button class="btn gray" data-a="askLeave">🚪 Leave</button></div>';
+      else if (NET.mode === 'host') h += '<div class="row"><button class="btn gray" data-a="seeIsland">🗺️ See island</button><button class="btn gray" data-a="askLeave">🚪 End</button><button class="btn go" data-a="lobbyAgain">🔁 Play again</button></div>';
+      else h += '<div class="row"><button class="btn gray" data-a="seeIsland">🗺️ See island</button><button class="btn go" data-a="again">🔁 Play again</button><button class="btn" data-a="go" data-v="setup">🆕 New players</button></div>';
       return h;
     }
     case 'help': return helpHTML();
   }
   return '';
 }
+function optionsHTML(o, editable, a) {
+  if (!editable) return `<p class="soft" style="font-size:15px">⭐ First to ${o.target} · 🦝 Friendly raccoon ${o.friendly ? 'on' : 'off'}</p>`;
+  return `<div class="opt"><span class="ol">⭐ Points to win</span>${[8, 10, 12].map((n) => `<button class="chip${o.target === n ? ' on' : ''}" data-a="${a}" data-v="target:${n}">${n}${n === 8 ? ' (quick)' : ''}</button>`).join('')}</div>
+    <div class="opt"><span class="ol">🦝 Friendly raccoon</span><button class="chip${o.friendly ? ' on' : ''}" data-a="${a}" data-v="friendly:1">On</button><button class="chip${o.friendly ? '' : ' on'}" data-a="${a}" data-v="friendly:0">Off</button>
+      <span class="soft" style="font-size:15px">On: the raccoon leaves players with 2 ⭐ or less alone.</span></div>`;
+}
+function accountHTML() {
+  if (!account.enabled) return '';
+  if (account.user) return `<div class="acct"><button class="avbtn" data-a="avatar" aria-label="Change my avatar">${avatarHTML(account.user.id, '🎨', '100%')}</button> Signed in as <b>${esc(account.user.name)}</b> <button class="btn gray small" data-a="avatar">🎨 Avatar</button> <button class="btn gray small" data-a="signOut">Sign out</button></div>`;
+  if (!form.showSignIn) return `<div class="acct"><button class="btn small" data-a="showSignIn">🔑 Sign in to keep your stats</button><div class="soft" style="font-size:14px;margin-top:4px">Same name and PIN as Pinochle.</div></div>`;
+  return `<div class="acct"><p style="margin:0 0 6px">🔑 Sign in with your family games account (the same one as Pinochle)</p>
+    <div class="prow"><input class="txt" data-f="signName" value="${esc(form.signName)}" maxlength="20" placeholder="Name"><input class="txt" data-f="pin" type="password" inputmode="numeric" value="${esc(form.pin)}" placeholder="PIN"></div>
+    ${NET.msg ? `<p class="note">${esc(NET.msg)}</p>` : ''}
+    <div class="row" style="margin-top:6px"><button class="btn gray small" data-a="hideSignIn">Cancel</button><button class="btn small" data-a="signIn" data-v="0">Sign in</button><button class="btn gray small" data-a="signIn" data-v="1">New account</button></div></div>`;
+}
+function onlineHTML() {
+  return `<h2>🌐 Play online</h2><p>2 to 4 players, each on their own device. The host can add computers too.</p>
+    ${account.user ? `<div class="acct">${avatarHTML(account.user.id, '😀')} Playing as <b>${esc(account.user.name)}</b> · 📊 games count in your stats</div>`
+      : `<div class="prow"><input class="txt" data-f="name" value="${esc(form.name)}" maxlength="14" placeholder="Your name"></div>`}
+    <div class="row"><button class="btn go" data-a="host" ${NET.busy ? 'disabled' : ''}>🏠 Start a room</button></div>
+    <p style="margin-top:18px">…or join someone’s room:</p>
+    <div class="prow"><input class="txt" data-f="code" value="${esc(form.code)}" placeholder="Room code" maxlength="5" autocapitalize="characters" autocomplete="off" style="text-transform:uppercase;text-align:center;letter-spacing:4px;font-weight:800">
+      <button class="btn" data-a="join" ${NET.busy ? 'disabled' : ''}>🔑 Join</button></div>
+    ${NET.msg ? `<p class="note">${esc(NET.msg)}</p>` : ''}
+    <div class="row"><button class="btn gray" data-a="go" data-v="menu">↩️ Back</button></div>`;
+}
+function turnTimeHTML(host) {
+  const label = (TURN_TIMES.find((o) => o[0] === NET.turnTime) || [, '?'])[1];
+  if (!host) return `<p class="soft" style="font-size:15px">⏱️ Time for each turn: ${label}</p>`;
+  return `<div class="opt"><span class="ol">⏱️ Time for each turn</span>${TURN_TIMES.map(([v, t]) => `<button class="chip${NET.turnTime === v ? ' on' : ''}" data-a="turnTime" data-v="${v}">${t}</button>`).join('')}</div>
+    <p class="soft" style="font-size:14px">When time runs out, the computer finishes that turn. 👥 lets you take out someone who’s stuck.</p>`;
+}
+function lobbyHTML() {
+  const L = NET.lobby, host = NET.mode === 'host';
+  wantAvatars(L.map((x) => x.userId));
+  const rows = L.map((x, i) => `<div class="seat"><div class="face" data-vid="${i}" style="background:${IB.COLORS[i]}">${x.bot ? '🤖' : avatarHTML(x.userId, '😀')}</div>
+    <span class="nm2">${esc(x.name)}${x.host ? ' <span class="you">host</span>' : ''}${i === NET.seat ? ' <span class="you">you</span>' : ''}${mediaTags(x)}</span>
+    ${x.bot ? (host ? `<button class="chip${x.level === 'easy' ? ' on' : ''}" data-a="botLvl" data-v="${i}:easy">🐣 Easy</button><button class="chip${x.level === 'smart' ? ' on' : ''}" data-a="botLvl" data-v="${i}:smart">🦉 Smart</button><button class="chip" data-a="botDel" data-v="${i}" aria-label="Remove">✖</button>` : `<span class="soft">${x.level === 'easy' ? '🐣 Easy' : '🦉 Smart'}</span>`) : ''}</div>`).join('');
+  const media = NET.media ? `<div class="row"><button class="btn ${NET.media.mic ? 'green' : 'gray'} small" data-a="mic">${NET.media.mic ? '🎤 Mic is on' : '🔇 Turn on mic'}</button><button class="btn ${NET.media.cam ? 'green' : 'gray'} small" data-a="cam">${NET.media.cam ? '📷 Camera is on' : '📷 Turn on camera'}</button></div>` : '';
+  return `<h2>🌐 Room code</h2><div class="code">${esc(NET.code)}</div>
+    <p>Others open <b>James Games → Island Builders → 🌐 Play online</b> and type this code, or open the link.</p>
+    <div class="row" style="margin-top:4px"><button class="btn gray small" data-a="share">📤 Share link</button></div>
+    <div style="margin:12px 0;text-align:left">${rows}</div>
+    ${host && L.length < MAX ? '<div class="row"><button class="btn small" data-a="botAdd">➕ Add a computer</button></div>' : ''}
+    ${media}
+    ${optionsHTML(NET.opts, host, 'onlineOpt')}
+    ${turnTimeHTML(host)}
+    ${L.length < MAX ? `<p class="soft">Room for ${MAX - L.length} more.</p>` : '<p class="soft">The room is full.</p>'}
+    ${host ? `<div class="row"><button class="btn gray" data-a="askLeave">🚪 Leave</button><button class="btn go" data-a="startOnline" ${L.length < 2 ? 'disabled' : ''}>▶️ Start!</button></div>${L.length < 2 ? '<p class="soft">You need at least 2 players.</p>' : ''}`
+      : '<p class="soft">⏳ Waiting for the host to start…</p><div class="row"><button class="btn gray small" data-a="askLeave">🚪 Leave</button></div>'}`;
+}
+function cardHTML() {
+  const C = CARDS[T.card];
+  let h = `<div style="font-size:64px">${C.emoji}</div><h2>${C.name}</h2><p>${C.text}</p>`;
+  const v = me(), pl = S.players[v];
+  const ready0 = pl.cards.some((c) => c.t === T.card && c.r < S.round);
+  const playable = ready0 && !S.playedCard && T.card !== 'star' && canAct() && (S.phase === 'main' || (S.phase === 'roll' && T.card === 'ranger'));
+  if (!playable) {
+    const why = T.card === 'star' ? 'It already counts for you. Shh, it’s a secret!' : !ready0 ? 'New cards can be played from your next turn.' : S.playedCard ? 'You can only play one surprise card each turn.' : 'You can play it on your turn.';
+    return h + `<p class="soft">${why}</p><div class="row"><button class="btn" data-a="close">👍 OK</button></div>`;
+  }
+  if (T.card === 'plenty') {
+    h += `<p class="lbl">Pick 2 cards (${T.picks.length}/2)</p>` + resPicker('pp', (r) => ({ dis: T.picks.length >= 2 || S.bank[r] - T.picks.filter((x) => x === r).length <= 0, label: T.picks.filter((x) => x === r).length || '' }));
+    if (T.picks.length) h += `<p>${T.picks.map((r) => RES_EMOJI[r]).join(' ')} <button class="chip" data-a="ppClear">↩️</button></p>`;
+  }
+  if (T.card === 'grab') h += '<p class="lbl">Pick one kind</p>' + resPicker('gp', (r) => ({ on: T.picks[0] === r }));
+  const ready = T.card === 'plenty' ? T.picks.length === 2 : T.card === 'grab' ? T.picks.length === 1 : true;
+  h += `<div class="row"><button class="btn gray" data-a="close">⬅️ Not now</button><button class="btn go" data-a="playCard" ${ready ? '' : 'disabled'}>${C.emoji} Play it!</button></div>`;
+  return h;
+}
 function tradeHTML() {
   const p = S.turn, pl = S.players[p];
+  if (T.asking != null && S.offer && S.offer.ans[T.asking] === 'wait') {
+    const o = T.asking;
+    return `<h2>🤝 ${nm(o)}, want to trade?</h2><p>${nm(p)} gives you <b style="font-size:26px">${IB.fmt(S.offer.give)}</b></p><p>You give <b style="font-size:26px">${IB.fmt(S.offer.get)}</b></p>
+      <div class="row"><button class="btn red" data-a="askNo">❌ No</button><button class="btn green" data-a="askYes">✅ Yes!</button></div>`;
+  }
   let h = '<h2>🔄 Trade</h2>';
-  // with the bank
   h += '<div class="tsec"><h3>🏦 With the bank</h3><div class="lbl">Give</div>';
   h += resPicker('bg', (r) => { const n = IB.rate(S, p, r); return { on: T.bg === r, dis: pl.hand[r] < n, label: n + '×', small: n < 4 ? '⛵' : '' }; });
   h += '<div class="lbl">Get 1</div>' + resPicker('bget', (r) => ({ dis: !T.bg || r === T.bg || S.bank[r] < 1 }));
   h += '</div>';
-  // with players
   const others = S.players.map((_, i) => i).filter((i) => i !== p);
   h += '<div class="tsec"><h3>🤝 With players</h3><div class="lbl">I give</div>';
   h += resPicker('tg', (r) => ({ dis: pl.hand[r] - T.give[r] <= 0, label: T.give[r] || '', on: T.give[r] > 0 }));
   h += '<div class="lbl">I want</div>' + resPicker('tw', (r) => ({ label: T.get[r] || '', on: T.get[r] > 0 }));
   const ready = IB.count(T.give) && IB.count(T.get);
-  h += `<div class="row"><button class="btn small gray" data-m="tClear">↩️ Clear</button><button class="btn go" data-m="ask" ${ready ? '' : 'disabled'}>🙋 Ask everyone</button></div>`;
-  if (T.answers) {
-    h += '<div class="answers">';
-    for (const o of others) {
-      const ans = T.answers[o], who = `${face(o)} ${nm(o)}`;
-      if (ans === 'human') h += `<button class="btn" data-ask="${o}" style="background:${S.players[o].color}">🙋 Ask ${nm(o)}</button>`;
-      else if (ans === 'yes') h += `<button class="btn green" data-deal="${o}">✅ ${who} says yes! Trade</button>`;
+  h += `<div class="row"><button class="btn small gray" data-a="tClear">↩️ Clear</button><button class="btn go" data-a="ask" ${ready ? '' : 'disabled'}>🙋 Ask everyone</button></div>`;
+  const o = S.offer;
+  if (o && o.from === p) {
+    h += `<p class="soft">Asking for <b>${IB.fmt(o.get)}</b> for your <b>${IB.fmt(o.give)}</b>:</p><div class="answers">`;
+    for (const k of others) {
+      const ans = o.ans[k], who = `${faceHTML(k)} ${nm(k)}`;
+      if (ans === 'wait') h += online() ? `<div class="soft">⏳ ${who} is thinking…</div>` : `<button class="btn" data-a="askHuman" data-v="${k}" style="background:${S.players[k].color}">🙋 Ask ${nm(k)}</button>`;
+      else if (ans === 'yes') h += `<button class="btn green" data-a="deal" data-v="${k}">✅ ${who} says yes! Trade</button>`;
       else if (ans === 'cant') h += `<div class="soft">${who} doesn’t have those cards.</div>`;
       else h += `<div class="soft">❌ ${who} says no thanks.</div>`;
     }
     h += '</div>';
   }
-  h += '</div>';
-  if (T.asking != null) {
-    const o = T.asking;
-    h = `<h2>🤝 ${nm(o)}, want to trade?</h2><p>${nm(p)} gives you <b style="font-size:26px">${IB.fmt(T.give)}</b></p><p>You give <b style="font-size:26px">${IB.fmt(T.get)}</b></p>
-      <div class="row"><button class="btn red" data-m="askNo">❌ No</button><button class="btn green" data-m="askYes">✅ Yes!</button></div>`;
-    return h;
-  }
-  h += '<div class="row"><button class="btn" data-m="close">✅ Done trading</button></div>';
+  h += '</div><div class="row"><button class="btn" data-a="close">✅ Done trading</button></div>';
   return h;
 }
 function helpHTML() {
@@ -497,132 +1131,203 @@ function helpHTML() {
   <h3>🔄 Trade</h3><p>Trade 4 of the same card to the bank for 1 you want. Houses on a harbor ⛵ trade cheaper: 3:1, or 2:1 for that card. You can also trade with the other players.</p>
   <h3>🦝 The raccoon</h3><p>Roll a 7 and the raccoon wakes up! Anyone with more than 7 cards gives half back. Then move the raccoon to a tile: it stops that tile giving cards, and you take a card from someone who lives there.</p>
   <h3>⭐ Bonus points</h3><p>🛤️ <b>Longest Road</b> (5 or more in a row): +2 ⭐. 🛡️ <b>Biggest Ranger Team</b> (3 or more Rangers played): +2 ⭐.</p>
-  <div class="row"><button class="btn" data-m="helpBack">👍 Got it</button></div></div>`;
+  <h3>🌐 Online</h3><p>One person taps 🏠 Start a room and shares the code. Everyone else taps 🔑 Join on their own device. The host can add computers, pick a time for each turn, and take out someone who is stuck with 👥.</p>
+  <div class="row"><button class="btn" data-a="close">👍 Got it</button></div></div>`;
 }
-let prevUI = null;
 
-$('modal').addEventListener('input', (ev) => {
-  const i = ev.target.dataset.name;
-  if (i != null) { OPTS.seats[i].name = ev.target.value; saveOpts(); }
-});
-$('modal').addEventListener('click', (ev) => {
-  const b = ev.target.closest('button');
-  if (!b || b.disabled) return;
-  const d = b.dataset;
-  if (d.m) return menuAction(d.m);
-  if (d.n) { OPTS.n = Number(d.n); saveOpts(); return render(); }
-  if (d.kind) {
-    const s = OPTS.seats[d.kind]; s.kind = d.k;
-    if (d.k === 'bot' && (!s.name || s.name === 'You' || /^Player/.test(s.name))) s.name = BOT_NAMES[d.kind];
-    if (d.k === 'human' && BOT_NAMES.includes(s.name)) s.name = 'Player ' + (Number(d.kind) + 1);
-    saveOpts(); return render();
-  }
-  if (d.lvl) { OPTS.seats[d.lvl].level = d.l; saveOpts(); return render(); }
-  if (d.t) { OPTS.target = Number(d.t); saveOpts(); return render(); }
-  if (d.f) { OPTS.friendly = d.f === '1'; saveOpts(); return render(); }
-  if (d.dc) { T.discard[d.dc]++; return render(); }
-  if (d.du) { T.discard[d.du]--; return render(); }
-  if (d.steal) { ui = null; return act({ type: 'steal', target: Number(d.steal) }); }
-  if (d.pp) { T.picks.push(d.pp); return render(); }
-  if (d.gp) { T.picks = [d.gp]; return render(); }
-  if (d.bg) { T.bg = T.bg === d.bg ? null : d.bg; return render(); }
-  if (d.bget) {
-    const before = S.players.map((pl) => ({ ...pl.hand }));
-    const r = IB.apply(S, { type: 'bank', give: T.bg, get: d.bget });
-    if (!r.ok) toast('🙈 ' + esc(r.err)); else { toast(`🏦 Traded for ${RES_EMOJI[d.bget]}!`); flash = { [d.bget]: 1 }; save(); }
-    T.bg = null; void before; return render();
-  }
-  if (d.tg) { T.give[d.tg]++; T.answers = null; return render(); }
-  if (d.tw) { T.get[d.tw]++; T.answers = null; return render(); }
-  if (d.ask) { T.asking = Number(d.ask); return render(); }
-  if (d.deal) return doDeal(Number(d.deal));
-});
-function doDeal(o) {
-  const r = IB.apply(S, { type: 'trade', to: o, give: T.give, get: T.get });
-  if (!r.ok) { toast('🙈 ' + esc(r.err)); return render(); }
-  toast(`🤝 Traded with ${nm(o)}!`);
-  flash = { ...T.get };
-  save();
-  Object.assign(T, { give: IB.zero(), get: IB.zero(), answers: null, asking: null });
-  render();
-}
-function menuAction(m) {
-  switch (m) {
-    case 'continue': if (!S) S = loadSave(); ui = null; viewer = null; cover = null; return next();
-    case 'newgame': ui = S && S.phase !== 'over' || loadSave() ? 'confirmNew' : 'setup'; return render();
-    case 'setupForce': ui = 'setup'; return render();
-    case 'menu': clearTimeout(botTimer); ui = 'menu'; return render();
-    case 'help': prevUI = ui; ui = 'help'; return render();
-    case 'close': ui = null; T.asking = null; return S && S.phase === 'over' ? render() : next();
-    case 'start': return startGame(OPTS.seats.slice(0, OPTS.n));
-    case 'again': return startGame(S.players.map((p) => ({ name: p.name, kind: p.kind, level: p.level })));
-    case 'uncover': viewer = cover; cover = null; ui = null; return next();
-    case 'discardOk': {
-      const r = IB.apply(S, { type: 'discard', p: T.dp, cards: T.discard });
-      if (!r.ok) { toast('🙈 ' + esc(r.err)); return render(); }
-      ui = null; save(); return next();
-    }
-    case 'helpBack': ui = prevUI === 'help' ? null : prevUI; prevUI = null; return ui ? render() : next();
-    case 'ppClear': T.picks = []; return render();
+/* ════════════ input ════════════ */
+async function act(a, v) {
+  const n = +v;
+  switch (a) {
+    // the game
+    case 'roll': doAction({ type: 'roll' }); return;
+    case 'skipRoads': doAction({ type: 'skipRoads' }); return;
+    case 'ok': confirmPick(); return;
+    case 'unpick': pick = null; render(); return;
+    case 'mode': mode = mode === v ? null : v; pick = null; render(); return;
+    case 'buy': mode = null; doAction({ type: 'buyCard' }); return;
+    case 'end': mode = null; pick = null; doAction({ type: 'end' }); return;
+    case 'trade': mode = null; pick = null; Object.assign(T, { bg: null, give: zero(), get: zero(), asking: null }); ui = 'trade'; render(); return;
+    case 'card': T.card = v; T.picks = []; ui = 'card'; render(); return;
+    case 'pp': T.picks.push(v); render(); return;
+    case 'ppClear': T.picks = []; render(); return;
+    case 'gp': T.picks = [v]; render(); return;
     case 'playCard': {
       ui = null;
-      const a = { type: 'play', card: T.card };
-      if (T.card === 'plenty') { a.res = T.picks[0]; a.res2 = T.picks[1]; }
-      if (T.card === 'grab') a.res = T.picks[0];
-      return act(a);
+      const x = { type: 'play', card: T.card };
+      if (T.card === 'plenty') { x.res = T.picks[0]; x.res2 = T.picks[1]; }
+      if (T.card === 'grab') x.res = T.picks[0];
+      doAction(x); return;
     }
-    case 'tClear': Object.assign(T, { give: IB.zero(), get: IB.zero(), answers: null }); return render();
-    case 'ask': {
-      const p = S.turn;
-      T.answers = {};
-      S.players.forEach((o, i) => {
-        if (i === p) return;
-        if (!IB.has(o.hand, T.get)) T.answers[i] = 'cant';
-        else if (isHuman(i)) T.answers[i] = 'human';
-        else T.answers[i] = IB.botAccepts(S, i, p, T.give, T.get) ? 'yes' : 'no';
+    case 'dc': T.discard[v]++; render(); return;
+    case 'du': T.discard[v]--; render(); return;
+    case 'discardOk': { const cards = { ...T.discard }; T.discard = zero(); doAction({ type: 'discard', p: me(), cards }); return; }
+    case 'steal': doAction({ type: 'steal', target: n }); return;
+    case 'bg': T.bg = T.bg === v ? null : v; render(); return;
+    case 'bget': { const g = T.bg; T.bg = null; if (doAction({ type: 'bank', give: g, get: v })) toast(`🏦 Traded for ${RES_EMOJI[v]}!`); return; }
+    case 'tg': case 'tw': (a === 'tg' ? T.give : T.get)[v]++; if (S.offer) doAction({ type: 'cancelOffer' }); else render(); return;
+    case 'tClear': T.give = zero(); T.get = zero(); if (S.offer) doAction({ type: 'cancelOffer' }); else render(); return;
+    case 'ask': doAction({ type: 'offer', give: T.give, get: T.get }); return;
+    case 'askHuman': T.asking = n; render(); return;
+    case 'askYes': case 'askNo': { const k = T.asking; T.asking = null; doAction({ type: 'answer', seat: k, yes: a === 'askYes' }); return; }
+    case 'answer': doAction({ type: 'answer', yes: v === '1' }); return;
+    case 'deal': if (doAction({ type: 'trade', to: n })) { toast(`🤝 Traded with ${nm(n)}!`); T.give = zero(); T.get = zero(); } return;
+    case 'uncover': viewer = n; ui = null; render(); return;
+    case 'showOver': overSeen = null; render(); return;
+    case 'seeIsland': overSeen = S.id; render(); return;
+    case 'again': {
+      const players = S.players.map((p) => ({ name: p.name, kind: p.kind, level: p.level, userId: p.userId || null }));
+      startGame(players, { target: S.target, friendly: S.friendly }); return;
+    }
+    // menus
+    case 'help': uiBack = ui; ui = 'help'; render(); return;
+    case 'close': ui = ui === 'help' && uiBack && uiBack !== 'help' ? uiBack : null; uiBack = null; T.asking = null; if (!S && !NET.lobby && !ui) ui = 'menu'; pump(); return;
+    case 'go':
+      if (v === 'menu' && online() && ui !== 'online') { ui = 'confirmLeave'; render(); return; }
+      ui = v; NET.msg = ''; render(); return;
+    case 'continue': if (!S) { S = savedGame(); seenSeq = S?.seq ?? null; } ui = null; viewer = null; pump(); return;
+    case 'newgame': ui = savedGame() || (S && !online() && S.phase !== 'over') ? 'confirmNew' : 'setup'; render(); return;
+    case 'setN': OPTS.n = n; saveOpts(); render(); return;
+    case 'kind': {
+      const [i, k] = v.split(':'), s = OPTS.seats[i]; s.kind = k;
+      if (k === 'bot' && (!s.name || s.name === 'You' || /^Player/.test(s.name))) s.name = BOT_NAMES[i];
+      if (k === 'human' && BOT_NAMES.includes(s.name)) s.name = 'Player ' + (Number(i) + 1);
+      saveOpts(); render(); return;
+    }
+    case 'lvl': { const [i, l] = v.split(':'); OPTS.seats[i].level = l; saveOpts(); render(); return; }
+    case 'opt': case 'onlineOpt': {
+      const [k, x] = v.split(':');
+      const o = a === 'opt' ? OPTS : NET.opts;
+      if (a === 'onlineOpt' && NET.mode !== 'host') return;
+      o[k] = k === 'friendly' ? x === '1' : +x;
+      if (a === 'opt') { saveOpts(); render(); } else { OPTS.target = NET.opts.target; OPTS.friendly = NET.opts.friendly; saveOpts(); pump(); }
+      return;
+    }
+    case 'start': {
+      const seats = OPTS.seats.slice(0, OPTS.n);
+      let gave = false;
+      const players = seats.map((s, i) => {
+        const p = { name: (s.name || '').trim().slice(0, 14) || (s.kind === 'bot' ? BOT_NAMES[i] : 'Player ' + (i + 1)), kind: s.kind, level: s.level, userId: null };
+        if (s.kind === 'human' && !gave && account.user) { p.userId = account.user.id; gave = true; }
+        return p;
       });
-      return render();
+      startGame(players, { target: OPTS.target, friendly: OPTS.friendly }); return;
     }
-    case 'askYes': { const o = T.asking; T.asking = null; return doDeal(o); }
-    case 'askNo': T.answers[T.asking] = 'no'; T.asking = null; return render();
+    case 'stats': openStats(account.user?.id || null); return;
+    case 'statsOf': openStats(v); return;
+    case 'mic': return toggleMedia('mic');
+    case 'cam': return toggleMedia('cam');
+    case 'avatar': if (await openAvatarBuilder()) render(); return;
+    // online
+    case 'host': rememberName(); hostGame(); return;
+    case 'join': rememberName(); joinGame(form.code); return;
+    case 'reconnect': retries = 0; clearTimeout(retryTimer); joinGame(NET.code || new URLSearchParams(location.search).get('join')); return;
+    case 'askLeave': ui = 'confirmLeave'; render(); return;
+    case 'leave': ui = null; clearTimeout(retryTimer); leaveOnline(); return;
+    case 'share': {
+      const link = shareLink();
+      try {
+        if (navigator.share) await navigator.share({ title: 'Island Builders', text: `Join my Island Builders game! Room code ${NET.code}`, url: link });
+        else { await navigator.clipboard.writeText(link); toast('Link copied! 📋'); }
+      } catch (e) { /* cancelled */ }
+      return;
+    }
+    case 'startOnline': if (NET.mode === 'host') startOnline(); return;
+    case 'lobbyAgain': if (NET.mode === 'host') backToLobby(); return;
+    case 'turnTime':
+      if (NET.mode !== 'host' || !okTurnTime(n)) return;
+      NET.turnTime = n; OPTS.turnTime = n; saveOpts(); pump(); return;
+    case 'botAdd': {
+      if (NET.mode !== 'host' || NET.lobby.length >= MAX) return;
+      const used = NET.lobby.map((x) => x.name);
+      NET.lobby.push(lobbySeat({ bot: true, name: BOT_NAMES.find((b) => !used.includes(b)) || 'Robot', level: 'easy' }));
+      pump(); return;
+    }
+    case 'botLvl': { if (NET.mode !== 'host') return; const [i, l] = v.split(':'); if (NET.lobby[i]?.bot) NET.lobby[i].level = l; pump(); return; }
+    case 'botDel': if (NET.mode === 'host' && NET.lobby[n]?.bot) { removeLobby(n); pump(); } return;
+    case 'showSignIn': form.showSignIn = true; form.signName = form.signName || form.name; render(); return;
+    case 'hideSignIn': form.showSignIn = false; NET.msg = ''; render(); return;
+    case 'signIn':
+      NET.msg = n ? 'Making your account…' : 'Signing in…'; render();
+      try { await signIn(form.signName, form.pin, !!n); form.pin = ''; form.showSignIn = false; NET.msg = ''; toast(`Hi ${esc(account.user?.name)}! 👋`); flushPending(); }
+      catch (e) { NET.msg = e.message || String(e); }
+      render(); return;
+    case 'signOut': try { await signOut(); } catch (e) { /* */ } NET.msg = ''; render(); return;
   }
 }
-function startGame(seats) {
+function startGame(players, o) {
   clearTimeout(botTimer);
-  const players = seats.map((s, i) => ({ name: (s.name || '').trim() || (s.kind === 'bot' ? BOT_NAMES[i] : 'Player ' + (i + 1)), kind: s.kind, level: s.level, color: IB.COLORS[i] }));
-  // nicer when the people go first
-  S = IB.newGame({ players, target: OPTS.target, friendly: OPTS.friendly });
-  mode = null; pick = null; viewer = null; cover = null; flash = null; ui = null;
-  save(); next();
+  players.forEach((p, i) => { p.color = IB.COLORS[i]; });
+  S = IB.newGame({ players, target: o.target, friendly: o.friendly });
+  Object.assign(S, { id: newId(), startedAt: Date.now(), seq: 0, ev: null, offer: null });
+  seenSeq = 0; resetLocal(); ui = null; overSeen = null;
+  pump();
 }
+function rememberName() { if (form.name.trim()) localStorage.setItem(NAME_KEY, form.name.trim()); }
+document.addEventListener('click', (e) => {
+  const el = e.target.closest('[data-a]');
+  if (el && !el.disabled) act(el.dataset.a, el.dataset.v);
+});
+document.addEventListener('input', (e) => {
+  const f = e.target.dataset.f;
+  if (!f) return;
+  if (f.startsWith('seat')) { OPTS.seats[f.slice(4)].name = e.target.value; saveOpts(); return; }
+  form[f] = f === 'code' ? e.target.value.toUpperCase() : e.target.value;
+});
+$('helpBtn').onclick = () => act('help');
+$('micBtn').onclick = () => act('mic');
+$('camBtn').onclick = () => act('cam');
+$('menuBtn').onclick = () => { ui = online() ? 'confirmLeave' : S ? (ui === 'gameMenu' ? null : 'gameMenu') : 'menu'; NET.msg = ''; render(); };
+onAvatars(() => render());
 
-$('menuBtn').onclick = () => { if (!S) { ui = 'menu'; } else ui = ui === 'gameMenu' ? null : 'gameMenu'; render(); };
-$('helpBtn').onclick = () => { prevUI = ui; ui = 'help'; render(); };
-
-// ════════════ drawing everything ════════════
+/* ════════════ drawing everything ════════════ */
+let modalShown = false;
 function layout() {
-  const m = $('main'), port = innerWidth < innerHeight * 1.05 || innerWidth < 760;
-  m.classList.toggle('port', port);
+  const port = innerWidth < innerHeight * 1.05 || innerWidth < 760;
+  $('main').classList.toggle('port', port);
 }
 function render() {
   layout();
-  const ov = $('overlay');
+  const k = currentModal();
+  modalShown = !!k;
   if (S) {
+    effects();
     boardSVG();
     $('side').innerHTML = sideHTML();
-    const st = $('status'); st.innerHTML = statusText(); st.classList.toggle('mine', isHuman(S.turn) && S.phase !== 'over');
-  } else { $('board').innerHTML = ''; $('side').innerHTML = ''; $('status').textContent = ''; }
+    const st = $('status'); st.innerHTML = statusText(); st.classList.toggle('mine', canAct());
+  } else { $('board').innerHTML = ''; $('side').innerHTML = ''; $('status').innerHTML = statusText(); }
+  $('roomTag').textContent = online() ? `🌐 ${NET.code}${NET.lost ? ' ⚠️' : ''}` : '';
   flash = null;
-  if (ui) {
-    $('modal').innerHTML = modalHTML();
+  const ov = $('overlay'), m = $('modal');
+  if (k) {
+    const h = modalHTML(k);
+    if (m.dataset.html !== h) {
+      const f = document.activeElement?.dataset?.f, pos = document.activeElement?.selectionStart;
+      m.innerHTML = h; m.dataset.html = h;
+      if (f) { const el = m.querySelector(`[data-f="${f}"]`); if (el) { el.focus(); try { el.setSelectionRange(pos, pos); } catch (e) { /* */ } } }
+    }
     ov.classList.add('show');
-    ov.classList.toggle('solid', ui === 'menu' || ui === 'cover' || ui === 'discard' && humans().length > 1 || ui === 'setup' || ui === 'confirmNew' && !S);
-  } else ov.classList.remove('show');
+    ov.classList.toggle('solid', ['menu', 'cover', 'setup', 'online', 'lobby', 'stats'].includes(k) || (k === 'confirmNew' && !S));
+  } else { ov.classList.remove('show'); m.dataset.html = ''; }
+  renderMedia();
+  renderHostTools();
 }
 addEventListener('resize', () => render());
+addEventListener('pagehide', () => { try { NET.net?.close(); } catch (e) { /* */ } });
 
-// start: show the start screen, with the saved game ready to continue
-S = loadSave();
-ui = 'menu';
-render();
-})();
+// Start: re-open an online room after a reload, rejoin a room from a link, or show the start screen.
+const q = new URLSearchParams(location.search);
+const savedOnline = loadJSON(ONLINE_KEY);
+if (q.get('host') && savedOnline && savedOnline.online?.code === q.get('host') && savedOnline.phase !== 'over') {
+  hostGame(savedOnline);
+} else if (q.get('join')) {
+  ui = 'online'; form.code = q.get('join').toUpperCase();
+  if (myName()) joinGame(form.code); else { NET.msg = 'Type your name, then tap Join.'; render(); }
+} else {
+  S = savedGame(); seenSeq = S ? S.seq ?? null : null;
+  if (S && S.seq == null) Object.assign(S, { id: S.id || newId(), startedAt: S.startedAt || Date.now(), seq: 0, ev: null, offer: null });
+  ui = 'menu';
+  pump();
+}
+verify().then(() => { render(); flushPending(); }).catch(() => {});
+window.__ib = { get S() { return S; }, set S(v) { S = v; }, pump, NET, act, applyAction };
