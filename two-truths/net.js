@@ -42,8 +42,9 @@ export class NetHost {
     this.conns = new Map(); // conn -> seat
     peer.on('connection', (conn) => this.accept(conn));
     // Players already in the room talk to the host directly, but NEW players can only find the room while the
-    // host is linked to the matchmaking server. iPads drop that link whenever Safari goes to the background
-    // (sending the code in Messages, a locked screen), and a quick reconnect can be refused for up to a minute
+    // host is linked to the matchmaking server. The host's phone, tablet or computer drops that link whenever
+    // the browser goes to the background (sending the code in Messages, a locked screen, a sleeping laptop),
+    // and a quick reconnect can be refused for up to a minute
     // while the server still holds the old link. So keep trying until it's back, and check again on return.
     this.onStatus = handlers.onStatus || (() => {});
     peer.on('disconnected', () => { this.onStatus(); this.relink(1500); });
