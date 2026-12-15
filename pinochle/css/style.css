@@ -320,3 +320,4 @@ dialog form { text-align: right; margin-top: 10px; }
 .homelink { position: absolute; left: 12px; top: 12px; width: 52px; height: 52px; display: flex; align-items: center; justify-content: center;
   font-size: 28px; text-decoration: none; border-radius: 14px; background: #efe9da; }
 .homelink:active { transform: scale(.95); }
+.allgames { display: flex; align-items: center; justify-content: center; min-height: 52px; margin: 12px auto 0; width: 100%; text-decoration: none; font-size: 18px; }

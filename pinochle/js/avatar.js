@@ -1,5 +1,5 @@
 // Build-your-own cartoon avatars for family accounts, shared by every James Games game that has
-// sign-in (Pinochle, Tile Tycoon, Yaniv, Casino, Chinese Patience) and the Family Stats page.
+// sign-in (Pinochle, Tile Tycoon, Yaniv, Casino, Chinese Patience) and the Leaderboard page.
 // An avatar is a small object of numbers, e.g. { skin: 2, hair: 3, hc: 1, eyes: 0, ... }, saved on the
 // account (pinochle_players.avatar) and drawn here as an SVG. Each number picks one option from the
 // lists below, so nothing a player types ever ends up inside the picture.

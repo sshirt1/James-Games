@@ -12,6 +12,9 @@ A think-alike picture game for 2–8 players, played online. Each person uses th
 - **Host tools:** ✏️ type your own word or 🎲 roll a new one (everyone picks again), and ⏭️ show the picks without waiting for someone who is still picking. Players who leave are skipped until they come back.
 - **Kid help:** press and hold any picture to see it big. Picks show numbered in a tray, and tapping one takes it back.
 
+## Host tools (online)
+So nobody gets stuck, the host picks a **⏱️ time to pick** (1, 2 or 3 min, or none; 2 min to start) and how long the picks stay up before the **⏭️ next round** (host taps, 8, 15 or 30 s; 15 s to start). When picking time runs out, the picks of everyone who locked in are shown. During a game the host can **⏭️ show picks now**, **➕ add time** and **✋ wait** on the picks. The host's **👥** button lists the players and can **✖ take out** someone who is stuck, so the game stops waiting for them (their points are kept). They come back by joining with the code.
+
 ## Files
 
 | File | What it does |
@@ -42,6 +45,6 @@ Stats live in the same Supabase project as Pinochle's accounts. All tables and f
 1. In Supabase, open **SQL Editor → New query**.
 2. Paste all of [`supabase/mind_match.sql`](supabase/mind_match.sql) and click **Run**. It's safe to run again.
 
-Until then the game works normally. The Stats screen says stats aren't switched on yet, and finished games are kept on the device and sent once stats are set up. The Family Stats page (`stats/`) picks up `mind_match_leaderboard()` automatically.
+Until then the game works normally. The Stats screen says stats aren't switched on yet, and finished games are kept on the device and sent once stats are set up. The Leaderboard page (`stats/`) picks up `mind_match_leaderboard()` automatically.
 
 **Security:** anyone can read stats. Games can only be added through `mind_match_report_game`, only by a signed-in player who sat at that table, and each game is recorded once. Places are worked out on the server from the final scores.
