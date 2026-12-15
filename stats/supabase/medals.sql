@@ -1,0 +1,246 @@
+-- James Games medals: badges for every game with family-account stats, shown in the medal case on the
+-- Leaderboard page (stats/). A medal is earned when a number on that game's public *_leaderboard()
+-- (wins, games, Yanivs called, flags captured…) reaches the medal's `min`.
+--
+-- Medals are awarded by the database itself, right when a game's result is saved (a trigger on each
+-- game's results table), so the date earned is real and no game needs code for it. The Leaderboard
+-- page also checks the signed-in player's medals when it opens, in case a trigger was missing.
+--
+-- Needs pinochle/supabase/pinochle.sql (the family accounts). Run this whole file once:
+-- Supabase → SQL Editor → New query → paste → Run. Safe to run again, and run it again after adding
+-- a new game's SQL (or new medals below) so the new game gets its trigger.
+-- Medals already earned when this first runs are dated that day and marked `early` ("earned by").
+
+-- ---------------------------------------------------------------- tables
+create table if not exists public.jg_medal_defs (
+  id text primary key,          -- '<game>.<field>.<min>', e.g. 'yaniv.wins.10'
+  game text not null,           -- the game's key on the Leaderboard page (stats/index.html GAMES)
+  fn text not null,             -- that game's leaderboard function
+  field text not null,          -- the number on the leaderboard row
+  min numeric not null,         -- earned when field >= min
+  name text not null,
+  ico text not null,            -- an emoji
+  need text not null,           -- how to earn it, in kid words
+  tier int not null default 1,  -- 1 bronze, 2 silver, 3 gold, 4 diamond
+  sort int not null default 0
+);
+create table if not exists public.jg_medals (
+  player_id uuid not null references public.pinochle_players (id) on delete cascade,
+  medal text not null references public.jg_medal_defs (id) on delete cascade,
+  earned_at timestamptz not null default now(),
+  early boolean not null default false, -- already earned when medals were switched on (date is "by")
+  primary key (player_id, medal)
+);
+alter table public.jg_medal_defs enable row level security;
+alter table public.jg_medals enable row level security;
+drop policy if exists jg_read on public.jg_medal_defs;
+drop policy if exists jg_read on public.jg_medals;
+create policy jg_read on public.jg_medal_defs for select using (true);
+create policy jg_read on public.jg_medals for select using (true);
+
+-- ---------------------------------------------------------------- the medals
+-- Every game gets the same win and games-played medals, plus a few of its own. Dogdoku's are the
+-- badges from its Dog Path (dogdoku/engine.js BADGES), with the same names.
+with games (game, fn, title) as (values
+  ('casino', 'casino_leaderboard', 'Casino'), ('chinesepatience', 'chinese_patience_leaderboard', 'Chinese Patience'),
+  ('pinochle', 'pinochle_leaderboard', 'Pinochle'), ('yaniv', 'yaniv_leaderboard', 'Yaniv'),
+  ('ctf', 'capture_the_flag_leaderboard', 'Capture the Flag'), ('familygame', 'family_game_leaderboard', 'the Family Game'),
+  ('letterlists', 'letter_lists_leaderboard', 'Letter Lists'), ('mindmatch', 'mind_match_leaderboard', 'Mind Match'),
+  ('tiletycoon', 'tiletycoon_leaderboard', 'Tile Tycoon'), ('drawguess', 'draw_guess_leaderboard', 'Draw & Guess'),
+  ('twotruths', 'two_truths_leaderboard', 'Two Truths')),
+common (field, min, name, ico, need, tier, sort) as (values
+  ('wins', 1, 'First Win', '🏆', 'Win a game of %s', 1, 1),
+  ('wins', 5, 'High Five', '🖐️', 'Win 5 games of %s', 1, 2),
+  ('wins', 10, 'Perfect Ten', '🔟', 'Win 10 games of %s', 2, 3),
+  ('wins', 25, 'Champion', '👑', 'Win 25 games of %s', 3, 4),
+  ('wins', 50, 'Grand Champion', '💎', 'Win 50 games of %s', 4, 5),
+  ('games', 10, 'Regular', '🎟️', 'Play 10 games of %s', 1, 10),
+  ('games', 50, 'Super Fan', '📣', 'Play 50 games of %s', 2, 11),
+  ('games', 100, 'Hall of Fame', '🏛️', 'Play 100 games of %s', 3, 12)),
+special (game, field, min, name, ico, need, tier, sort) as (values
+  ('casino', 'spades', 25, 'Spade Collector', '♠️', 'Take 25 spades', 1, 20),
+  ('casino', 'spades', 100, 'Spade Master', '♠️', 'Take 100 spades', 3, 21),
+  ('casino', 'builds', 10, 'Builder', '🧱', 'Make 10 builds', 1, 22),
+  ('casino', 'builds', 50, 'Master Builder', '🏗️', 'Make 50 builds', 3, 23),
+  ('chinesepatience', 'loaded', 25, 'Gift Giver', '🎁', 'Load 25 cards onto other players', 1, 20),
+  ('chinesepatience', 'loaded', 100, 'Generous Dragon', '🐉', 'Load 100 cards onto other players', 3, 21),
+  ('pinochle', 'bestBid', 250, 'Big Bidder', '🔨', 'Make a bid of 250 or more', 2, 20),
+  ('pinochle', 'bestBid', 300, 'High Roller', '🎰', 'Make a bid of 300 or more', 3, 21),
+  ('pinochle', 'bidsMade', 10, 'Promise Keeper', '🤝', 'Make 10 of your bids', 1, 22),
+  ('pinochle', 'bidsMade', 50, 'Bid Boss', '💼', 'Make 50 of your bids', 3, 23),
+  ('yaniv', 'yanivs', 5, 'Yaniv!', '📣', 'Call Yaniv 5 times', 1, 20),
+  ('yaniv', 'yanivs', 25, 'Yaniv Master', '📢', 'Call Yaniv 25 times', 3, 21),
+  ('yaniv', 'assafs', 5, 'Caught!', '🫵', 'Get caught by an Assaf 5 times (oops!)', 1, 22),
+  ('ctf', 'flags', 1, 'Flag Grabber', '🚩', 'Capture a flag', 1, 20),
+  ('ctf', 'flags', 10, 'Flag Hunter', '🏁', 'Capture 10 flags', 2, 21),
+  ('ctf', 'knockouts', 50, 'Warrior', '⚔️', 'Knock out 50 pieces', 1, 22),
+  ('ctf', 'knockouts', 200, 'Conqueror', '🛡️', 'Knock out 200 pieces', 3, 23),
+  ('familygame', 'votes', 25, 'Crowd Pleaser', '👍', 'Get 25 votes for your answers', 1, 20),
+  ('familygame', 'votes', 100, 'Fan Favorite', '🌟', 'Get 100 votes for your answers', 3, 21),
+  ('familygame', 'best', 5, 'Best Answer', '👑', 'Have the best answer 5 times', 2, 22),
+  ('letterlists', 'answers', 100, 'Word Finder', '📝', 'Write 100 good answers', 1, 20),
+  ('letterlists', 'answers', 500, 'Walking Dictionary', '📚', 'Write 500 good answers', 3, 21),
+  ('letterlists', 'unique', 25, 'Original Thinker', '✨', 'Write 25 answers nobody else had', 1, 22),
+  ('letterlists', 'unique', 100, 'One of a Kind', '🦄', 'Write 100 answers nobody else had', 3, 23),
+  ('mindmatch', 'matches', 50, 'Mind Reader', '🧠', 'Match 50 pictures', 1, 20),
+  ('mindmatch', 'matches', 250, 'Telepath', '🔮', 'Match 250 pictures', 3, 21),
+  ('mindmatch', 'perfect', 1, 'Perfect Match', '💯', 'Have a perfect round', 2, 22),
+  ('tiletycoon', 'bestCash', 75000, 'Rich', '💰', 'Finish with $75,000', 1, 20),
+  ('tiletycoon', 'bestCash', 150000, 'Tycoon', '🤑', 'Finish with $150,000', 3, 21),
+  ('tiletycoon', 'mergers', 10, 'Deal Maker', '🤝', 'Make 10 mergers', 1, 22),
+  ('tiletycoon', 'mergers', 50, 'Merger Mogul', '🏢', 'Make 50 mergers', 3, 23),
+  ('drawguess', 'got', 25, 'Sharp Eye', '🕵️', 'Guess 25 words', 1, 20),
+  ('drawguess', 'got', 100, 'Super Guesser', '🔍', 'Guess 100 words', 3, 21),
+  ('drawguess', 'drawGot', 25, 'Artist', '🖍️', 'Have 25 drawings guessed', 1, 22),
+  ('drawguess', 'drawGot', 100, 'Picasso', '🎨', 'Have 100 drawings guessed', 3, 23),
+  ('twotruths', 'fooled', 10, 'Sneaky', '🤫', 'Fool 10 people with your lie', 1, 20),
+  ('twotruths', 'fooled', 50, 'Master Fibber', '🤥', 'Fool 50 people with your lie', 3, 21),
+  ('twotruths', 'right', 10, 'Lie Detector', '🕵️', 'Find 10 lies', 1, 22),
+  ('twotruths', 'right', 50, 'Truth Seeker', '🔎', 'Find 50 lies', 3, 23),
+  -- Dogdoku (the Dog Path)
+  ('dogdoku', 'bestStreak', 3, 'Good Pup', '🔥', 'Win 3 levels in a row', 1, 1),
+  ('dogdoku', 'bestStreak', 5, 'Fetch Fan', '🔥', 'Win 5 levels in a row', 1, 2),
+  ('dogdoku', 'bestStreak', 10, 'Top Dog', '🔥', 'Win 10 levels in a row', 2, 3),
+  ('dogdoku', 'bestStreak', 15, 'Pack Leader', '🔥', 'Win 15 levels in a row', 2, 4),
+  ('dogdoku', 'bestStreak', 20, 'Super Sniffer', '🔥', 'Win 20 levels in a row', 3, 5),
+  ('dogdoku', 'bestStreak', 30, 'Best in Show', '🔥', 'Win 30 levels in a row', 3, 6),
+  ('dogdoku', 'bestStreak', 40, 'Hot Dog', '🔥', 'Win 40 levels in a row', 3, 7),
+  ('dogdoku', 'bestStreak', 50, 'Dog Star', '🔥', 'Win 50 levels in a row', 4, 8),
+  ('dogdoku', 'bestStreak', 75, 'Howling Hero', '🔥', 'Win 75 levels in a row', 4, 9),
+  ('dogdoku', 'bestStreak', 100, 'Legend of the Leash', '🔥', 'Win 100 levels in a row', 4, 10),
+  ('dogdoku', 'bestPerfect', 1, 'Clean Paws', '⭐', 'Win a level without losing a heart', 1, 11),
+  ('dogdoku', 'bestPerfect', 3, 'Tidy Tails', '⭐', 'Win 3 levels in a row without losing a heart', 1, 12),
+  ('dogdoku', 'bestPerfect', 5, 'Pawfect', '⭐', 'Win 5 levels in a row without losing a heart', 2, 13),
+  ('dogdoku', 'bestPerfect', 10, 'Golden Bone', '⭐', 'Win 10 levels in a row without losing a heart', 2, 14),
+  ('dogdoku', 'bestPerfect', 15, 'Shiny Coat', '⭐', 'Win 15 levels in a row without losing a heart', 3, 15),
+  ('dogdoku', 'bestPerfect', 20, 'Crystal Collar', '⭐', 'Win 20 levels in a row without losing a heart', 3, 16),
+  ('dogdoku', 'bestPerfect', 30, 'Royal Kennel', '⭐', 'Win 30 levels in a row without losing a heart', 4, 17),
+  ('dogdoku', 'bestPerfect', 50, 'Diamond Dog', '⭐', 'Win 50 levels in a row without losing a heart', 4, 18),
+  ('dogdoku', 'wins', 1, 'First Fetch', '🏅', 'Beat 1 level', 1, 19),
+  ('dogdoku', 'wins', 10, 'Puppy School', '🏅', 'Beat 10 levels', 1, 20),
+  ('dogdoku', 'wins', 25, 'Sit! Stay!', '🏅', 'Beat 25 levels', 2, 21),
+  ('dogdoku', 'wins', 50, 'Good Dog Graduate', '🏅', 'Beat 50 levels', 2, 22),
+  ('dogdoku', 'wins', 100, 'Century Sniffer', '🏅', 'Beat 100 levels', 3, 23),
+  ('dogdoku', 'wins', 150, 'Dog Park Mayor', '🏅', 'Beat 150 levels', 3, 24),
+  ('dogdoku', 'wins', 200, 'Top of the Tail', '🏅', 'Beat 200 levels', 4, 25),
+  ('dogdoku', 'wins', 300, 'Dogdoku Master', '🏅', 'Beat 300 levels', 4, 26),
+  ('dogdoku', 'breeds', 12, 'Dog Friend', '🐕', 'Meet 12 different breeds', 2, 27),
+  ('dogdoku', 'breeds', 24, 'Dog Whisperer', '🐕', 'Meet 24 different breeds', 4, 28)),
+all_defs as (
+  select g.game, g.fn, c.field, c.min, c.name, c.ico, format(c.need, g.title) as need, c.tier, c.sort from games g cross join common c
+  union all
+  select s.game, coalesce(g.fn, 'dogdoku_leaderboard'), s.field, s.min, s.name, s.ico, s.need, s.tier, s.sort
+  from special s left join games g on g.game = s.game)
+insert into public.jg_medal_defs (id, game, fn, field, min, name, ico, need, tier, sort)
+select game || '.' || field || '.' || min, game, fn, field, min, name, ico, need, tier, sort from all_defs
+on conflict (id) do update set game = excluded.game, fn = excluded.fn, field = excluded.field, min = excluded.min,
+  name = excluded.name, ico = excluded.ico, need = excluded.need, tier = excluded.tier, sort = excluded.sort;
+
+-- ---------------------------------------------------------------- awarding
+-- Give player p every medal they have reached (in one game, or all games when p_game is null).
+create or replace function public.jg_award_medals(p uuid, p_game text default null, p_early boolean default false)
+returns int
+language plpgsql security definer set search_path = public as $$
+declare
+  d record;
+  cur text := null;
+  r jsonb;
+  v numeric;
+  n int := 0;
+begin
+  if p is null then return 0; end if;
+  for d in select * from jg_medal_defs where p_game is null or game = p_game order by fn loop
+    if cur is distinct from d.fn then
+      cur := d.fn; r := null;
+      begin
+        execute format('select x from jsonb_array_elements(public.%I()) x where x ->> ''id'' = $1 limit 1', d.fn) into r using p::text;
+      exception when others then r := null; -- that game's SQL isn't set up yet
+      end;
+    end if;
+    if r is null or jsonb_typeof(r -> d.field) <> 'number' then continue; end if;
+    v := (r ->> d.field)::numeric;
+    if v >= d.min then
+      insert into jg_medals (player_id, medal, early) values (p, d.id, p_early) on conflict do nothing;
+      if found then n := n + 1; end if;
+    end if;
+  end loop;
+  return n;
+end $$;
+
+-- Runs when a game's result is saved (at the end of that save, so every row of the game is in).
+create or replace function public.jg_medal_trigger()
+returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if new.player_id is not null then
+    begin
+      perform jg_award_medals(new.player_id, tg_argv[0]);
+    exception when others then null; -- a medal problem must never stop a game from being saved
+    end;
+  end if;
+  return null;
+end $$;
+
+-- One trigger per game results table that exists (game key, table).
+do $$
+declare t record;
+begin
+  for t in select * from (values
+    ('casino', 'casino_game_players'), ('chinesepatience', 'chinese_patience_game_players'),
+    ('pinochle', 'pinochle_game_players'), ('yaniv', 'yaniv_game_players'),
+    ('ctf', 'capture_the_flag_game_players'), ('familygame', 'family_game_game_players'),
+    ('letterlists', 'letter_lists_game_players'), ('mindmatch', 'mind_match_game_players'),
+    ('tiletycoon', 'tiletycoon_game_players'), ('drawguess', 'draw_guess_game_players'),
+    ('twotruths', 'two_truths_game_players'), ('dogdoku', 'dogdoku_progress')) as x (game, tbl)
+  loop
+    if to_regclass('public.' || t.tbl) is null then continue; end if;
+    execute format('drop trigger if exists jg_medals on public.%I', t.tbl);
+    execute format('create constraint trigger jg_medals after insert or update on public.%I
+      deferrable initially deferred for each row execute function public.jg_medal_trigger(%L)', t.tbl, t.game);
+  end loop;
+end $$;
+
+-- Medals already earned before medals were switched on.
+do $$ begin perform public.jg_award_medals(id, null, true) from public.pinochle_players; end $$;
+
+-- ---------------------------------------------------------------- reading
+create or replace function public.jg_medal_list()
+returns jsonb
+language sql stable security definer set search_path = public as $$
+  select coalesce(jsonb_agg(jsonb_build_object('id', id, 'game', game, 'name', name, 'ico', ico, 'need', need, 'tier', tier)
+    order by game, sort, min), '[]'::jsonb) from jg_medal_defs;
+$$;
+
+-- One player's medals: [{ medal, earnedAt, early }]
+create or replace function public.jg_medals_of(p uuid)
+returns jsonb
+language sql stable security definer set search_path = public as $$
+  select coalesce(jsonb_agg(jsonb_build_object('medal', medal, 'earnedAt', earned_at, 'early', early) order by earned_at), '[]'::jsonb)
+  from jg_medals where player_id = p;
+$$;
+
+-- Medal counts for everyone (for the "most medals" trophy).
+create or replace function public.jg_medal_counts()
+returns jsonb
+language sql stable security definer set search_path = public as $$
+  select coalesce(jsonb_object_agg(player_id, n), '{}'::jsonb)
+  from (select player_id, count(*) as n from jg_medals group by player_id) s;
+$$;
+
+-- The signed-in player: catch up on any medals a trigger missed, then list them.
+create or replace function public.jg_my_medals()
+returns jsonb
+language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is null then raise exception 'Not signed in.'; end if;
+  perform jg_award_medals(auth.uid());
+  return jg_medals_of(auth.uid());
+end $$;
+
+revoke all on function public.jg_award_medals(uuid, text, boolean) from public, anon, authenticated;
+revoke all on function public.jg_medal_trigger() from public, anon, authenticated;
+grant execute on function public.jg_medal_list() to anon, authenticated;
+grant execute on function public.jg_medals_of(uuid) to anon, authenticated;
+grant execute on function public.jg_medal_counts() to anon, authenticated;
+revoke all on function public.jg_my_medals() from public, anon;
+grant execute on function public.jg_my_medals() to authenticated;
