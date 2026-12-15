@@ -209,7 +209,7 @@ async function hostGame(resume) {
     if (!peer) throw new Error('Could not re-open the room. Try again in a minute.');
     leaveOnline(true);
     Object.assign(NET, { mode: 'host', code, peer, msg: '', lost: false, seat: 0 });
-    NET.net = new NetHost(peer, code, { onJoin: hostOnJoin, onJoined: () => pump(), onMessage: hostOnMessage, onLeave: hostOnLeave });
+    NET.net = new NetHost(peer, code, { onJoin: hostOnJoin, onJoined: () => pump(), onMessage: hostOnMessage, onLeave: hostOnLeave, onStatus: () => render() });
     setupMedia(peer);
     if (resume) {
       S = resume; NET.lobby = null;
@@ -371,13 +371,23 @@ async function joinGame(code) {
   NET.busy = true; NET.msg = `Joining ${code}…`; render();
   let peer = null;
   try {
-    peer = await createPeer();
-    const client = new NetClient(peer, code, {
-      name: myName(), token: myToken, userId: account.user?.id || null,
-      onMessage: clientOnMessage,
-      onClose: () => { if (NET.mode === 'client' && NET.net === client) { NET.lost = true; retries = 0; autoReconnect(); render(); } },
-    });
-    await client.connect();
+    let client = null;
+    // Try twice: a room whose host just came back to the page may need a few seconds to be findable again.
+    for (let attempt = 1; ; attempt++) {
+      peer = await createPeer();
+      const c = new NetClient(peer, code, {
+        name: myName(), token: myToken, userId: account.user?.id || null,
+        onMessage: clientOnMessage,
+        onClose: () => { if (NET.mode === 'client' && NET.net === c) { NET.lost = true; retries = 0; autoReconnect(); render(); } },
+      });
+      try { await c.connect(); client = c; break; } catch (e) {
+        try { peer.destroy(); } catch (x) { /* */ }
+        peer = null;
+        if (attempt >= 2 || NET.lost || !['timeout', 'peer-unavailable'].includes(e.type)) throw e;
+        NET.msg = `Still looking for room ${code}…`; render();
+        await new Promise((r) => setTimeout(r, 4000));
+      }
+    }
     leaveOnline(true);
     Object.assign(NET, { mode: 'client', code, peer, net: client, msg: '', lost: false, seat: 0 });
     setupMedia(peer);
@@ -496,6 +506,8 @@ function setURL(params) {
   for (const [k, v] of Object.entries(params)) u.searchParams.set(k, v);
   history.replaceState(null, '', u);
 }
+// The host's room can't take NEW players while its link to the matchmaking server is down (players already in still can play).
+const roomUnlinked = () => isHost() && NET.net && NET.net.linked === false;
 function shareLink() { const u = new URL(location.href); u.search = ''; u.searchParams.set('join', NET.code); return u.toString(); }
 
 /* ───────── my picks ───────── */
@@ -664,7 +676,7 @@ function render() {
 }
 
 function renderTop() {
-  $('roomTag').textContent = online() ? `🌐 ${NET.code}${NET.lost ? ' ⚠️' : ''}` : '';
+  $('roomTag').textContent = online() ? `🌐 ${NET.code}${NET.lost || roomUnlinked() ? ' ⚠️' : ''}` : '';
   let t = '';
   if (S) {
     const me = mySeat();
@@ -846,6 +858,7 @@ function lobbyHTML() {
   const can = L.length >= 2 && !tp;
   return `<h2>🌐 Room code</h2><div class="code">${esc(NET.code)}</div>
     <p>Others open <b>James Games → Mind Match</b> and type this code, or open the link.</p>
+    ${roomUnlinked() ? '<p class="note">📡 Reconnecting the room… New players can’t join for a moment. Keep this screen open.</p>' : ''}
     <div class="row" style="margin-top:4px"><button class="btn gray small" data-a="share">📤 Share link</button></div>
     <div style="margin:14px 0">${people}</div>
     ${host && c.mode === 'teams' && L.length >= 4 ? '<div class="row" style="margin-top:0"><button class="btn gray small" data-a="mixTeams">🔀 Mix up teams</button></div>' : ''}
