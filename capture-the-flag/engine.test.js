@@ -158,4 +158,17 @@ for (let g = 0; g < 20; g++) {
 }
 console.log(`team: ${teamOver}/20 finished, avg ${Math.round(teamPly / 20)} moves`, reasons);
 assert(teamOver >= 14, 'most team games finish');
+// Found pieces: stay shown by default; in Memory mode they go secret again (bots still remember).
+for (const memory of [false, true]) {
+  const st = C.newMatch({ mode: 'duel', size: 'quick', memory, seats: [{ kind: 'human' }, { kind: 'human' }] });
+  st.phase = 'play';
+  const B = st.boards[0];
+  B.cells[10] = { id: 5, r: 7, o: 1, seen: true, mv: true };
+  B.cells[11] = { id: 6, r: 3, o: 1, seen: false, mv: false };
+  const v = C.viewFor(st, 0);
+  assert.strictEqual(v.boards[0].cells[10].r, memory ? null : 7, 'found piece view, memory=' + memory);
+  assert.strictEqual(v.boards[0].cells[11].r, null);
+  assert.strictEqual(C.viewFor(st, 0, true).boards[0].cells[10].r, 7, 'bots remember');
+  assert.strictEqual(C.viewFor(st, 1).boards[0].cells[10].r, 7, 'owner sees own piece');
+}
 console.log('All Capture the Flag tests passed.');
