@@ -71,12 +71,12 @@
   const partnerOf = (seat) => 3 - seat;
   const nSeats = (st) => (st.mode === 'team' ? 4 : 2);
 
-  function newMatch({ mode = 'duel', size = 'classic', seats }) {
+  function newMatch({ mode = 'duel', size = 'classic', seats, memory = false }) {
     if (!SIZES[size]) size = 'classic';
     const S = SIZES[size];
     const n = mode === 'team' ? 4 : 2;
     const st = {
-      v: 1, mode, size, phase: 'setup', winner: null, why: '', nextId: 1, events: [], evN: 0,
+      v: 1, mode, size, memory: !!memory, phase: 'setup', winner: null, why: '', nextId: 1, events: [], evN: 0,
       seats: Array.from({ length: n }, (_, i) => Object.assign({ name: 'Player ' + (i + 1), kind: 'human', level: 'smart', ready: false }, seats && seats[i])),
       boards: Array.from({ length: mode === 'team' ? 2 : 1 }, () => ({
         cells: Array(S.w * S.h).fill(null), turn: 0, ply: 0, last: null, battle: null, rep: [null, null], stuck: false, hist: [],
@@ -316,12 +316,14 @@
   }
 
   // ------------------------------------------------------------------ what each player may see
-  function viewFor(st, viewer) {
+  // memory: true is the harder option, where a piece goes back to secret once its battle is over
+  // (people have to remember it). Computer players pass bot = true: they always remember.
+  function viewFor(st, viewer, bot) {
     const v = JSON.parse(JSON.stringify(st));
     const myTeam = viewer == null || viewer < 0 ? -9 : teamOf(st, viewer);
     const showAll = st.phase === 'over';
     const ours = (o) => showAll || teamOf(st, o) === myTeam;
-    const known = (o, p) => ours(o) || !p || p.seen;
+    const known = (o, p) => ours(o) || !p || (p.seen && (!st.memory || bot));
     v.flags = flagCounts(st);
     // Pieces each seat has left on its board, as far as this viewer can know: pieces dropped in secret
     // are only counted as "surprises" until they're shown.

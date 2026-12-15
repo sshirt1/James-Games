@@ -19,7 +19,7 @@ const TEAM = ['Red', 'Blue'], TEAM_DOT = ['🔴', '🔵'];
 const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 function loadJSON(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }
 
-const opts = Object.assign({ players: 2, vs: 'bot', size: 'classic', level: 'smart' }, loadJSON(OPTS_KEY) || {});
+const opts = Object.assign({ players: 2, vs: 'bot', size: 'classic', level: 'smart', found: 'show' }, loadJSON(OPTS_KEY) || {});
 if (opts.vs !== 'bot' && opts.vs !== 'online') opts.vs = 'bot';
 delete opts.teamSize;
 const form = { name: localStorage.getItem(NAME_KEY) || '', code: '', signName: '', pin: '', showSignIn: false };
@@ -64,7 +64,7 @@ function clearTimers() { if (G && G.timers) G.timers.forEach((t) => clearTimeout
 
 function newGame(seats, mode, size, extra = {}) {
   clearTimers();
-  const s = C.newMatch({ mode, size, seats });
+  const s = C.newMatch({ mode, size, seats, memory: opts.found === 'hide' });
   G = Object.assign({ role: 'local', st: s, me: 0, local: [0], draft: {}, sel: null, pick: null, timers: [0, 0], shown: new Set() }, extra);
   for (const seat of G.local) G.draft[seat] = draftFrom(C.smartLayout(s.size));
   ui = null;
@@ -147,7 +147,7 @@ function schedule() {
     G.timers[b] = setTimeout(() => {
       G.timers[b] = 0;
       if (!G || G.st !== s || s.phase !== 'play' || s.boards[b].turn !== B.turn) { schedule(); return; }
-      const a = C.chooseAction(C.viewFor(s, seat), seat, p.level || 'smart');
+      const a = C.chooseAction(C.viewFor(s, seat, true), seat, p.level || 'smart');
       if (a) doAct(seat, a); else schedule();
     }, delay);
   });
@@ -202,8 +202,8 @@ function drawBoard(el, v, b, side, o = {}) {
     const r = Math.floor(i / w), c = i % w;
     const dr = side === 1 ? h - 1 - r : r, dc = side === 1 ? w - 1 - c : c;
     const hid = p.r == null;
-    const mineTeam = o.viewer != null && o.viewer >= 0 && C.teamOf(v, p.o) === C.teamOf(v, o.viewer);
-    const sig = (hid ? 'h' : p.r) + '|' + colorOf(v, p.o) + '|' + (mineTeam && p.seen ? 'e' : '');
+    const eye = !hid && p.seen; // a found piece: everyone knows what it is
+    const sig = (hid ? 'h' : p.r) + '|' + colorOf(v, p.o) + '|' + (eye ? 'e' : '');
     if (!pe) {
       pe = document.createElement('div');
       if (o.pop !== false && el._pcs.size) pe.classList.add('pop');
@@ -211,7 +211,7 @@ function drawBoard(el, v, b, side, o = {}) {
     }
     if (pe._sig !== sig) {
       pe._sig = sig;
-      pe.innerHTML = hid ? '<span class="e">?</span>' : `<span class="e">${E(p.r)}</span>` + (typeof p.r === 'number' ? `<span class="n">${p.r}</span>` : '') + (mineTeam && p.seen ? '<span class="eye">👁</span>' : '');
+      pe.innerHTML = hid ? '<span class="e">?</span>' : `<span class="e">${E(p.r)}</span>` + (typeof p.r === 'number' ? `<span class="n">${p.r}</span>` : '') + (eye ? '<span class="eye">👁</span>' : '');
     }
     pe.className = 'pc ' + colorOf(v, p.o) + (hid ? ' hid' : '') + (o.sel === key ? ' sel' : '') + (o.pick === key ? ' pick' : '') + (pe.classList.contains('pop') && !pe._done ? ' pop' : '');
     pe._done = true;
@@ -515,6 +515,8 @@ const MODALS = {
     h += `<div class="opt"><span class="ol">Players</span>${chip('players', 2, '👤 1 vs 1', opts.players)}${chip('players', 4, '👥 Team Battle (4)', opts.players)}</div>`;
     h += `<div class="opt"><span class="ol">Play with</span>${chip('vs', 'bot', '🤖 Computer', opts.vs)}${chip('vs', 'online', '🌐 Online', opts.vs)}</div>`;
     h += `<div class="opt"><span class="ol">Board</span>${chip('size', 'classic', '🏰 Classic 10×10', opts.size)}${chip('size', 'quick', '⚡ Quick 8×8', opts.size)}</div>`;
+    h += `<div class="opt"><span class="ol">Found pieces</span>${chip('found', 'show', '👀 Stay shown', opts.found)}${chip('found', 'hide', '🧠 Memory', opts.found)}</div>`;
+    h += `<p class="tip" style="text-align:left;margin-top:0">${opts.found === 'hide' ? '🧠 Memory: after a battle, pieces turn secret again. Can you remember them?' : '👀 Stay shown: once a battle shows a piece, it stays face-up with a 👁 for everyone. Great for younger players!'}</p>`;
     h += `<div class="opt"><span class="ol">Computer</span>${chip('level', 'easy', '🟢 Easy', opts.level)}${chip('level', 'smart', '🔴 Smart', opts.level)}</div>`;
     if (opts.size === 'quick') h += `<details class="armybox" open><summary>⚡ 8×8 uses a smaller army (⬇️ = fewer)</summary>${armyTable('q')}</details>`;
     else h += `<details class="armybox"><summary>🏰 10×10 army: 40 pieces each (compare with 8×8)</summary>${armyTable('c')}</details>`;
@@ -552,7 +554,7 @@ const MODALS = {
     };
     if (L.mode === 'team') h += `<p class="tip">Partners play on different boards: Red team = seats 1 &amp; 4, Blue team = seats 2 &amp; 3.</p>`;
     h += '<div class="seats">' + L.seats.map((_, s) => seatBox(s)).join('') + '</div>';
-    h += `<p class="soft">${L.size === 'quick' ? '⚡ Quick 8×8' : '🏰 Classic 10×10'} · computer: ${L.level === 'easy' ? '🟢 Easy' : '🔴 Smart'}</p>`;
+    h += `<p class="soft">${L.size === 'quick' ? '⚡ Quick 8×8' : '🏰 Classic 10×10'} · computer: ${L.level === 'easy' ? '🟢 Easy' : '🔴 Smart'} · ${L.memory ? '🧠 Memory' : '👀 Found pieces stay shown'}</p>`;
     h += turnTimeHTML(host);
     if (NET.media) h += `<div class="row"><button class="btn ${NET.media.mic ? 'go' : 'gray'} small" data-a="mic">${NET.media.mic ? '🎤 Mic is on' : '🔇 Turn on mic'}</button><button class="btn ${NET.media.cam ? 'go' : 'gray'} small" data-a="cam">${NET.media.cam ? '📷 Camera is on' : '📷 Turn on camera'}</button></div>`;
     const full = L.seats.every((p) => p.kind !== 'open');
@@ -601,7 +603,7 @@ const MODALS = {
       <h3>1. Hide your army</h3><p>Your pieces start in your back rows. The other side can only see <b>?</b> on your pieces. Tap two of your pieces to swap them, or use 🎲 Mix up / 🧠 Smart. Tip: put 💣 bombs next to your flag.</p>
       <h3>2. Move</h3><p>On your turn, tap one of your animals, then a glowing dot. Animals move one square forwards, backwards or sideways, never diagonally and never into the 🌊 lakes. The 🐇 Rabbit can run as far as it likes in a straight line. 💣 Bombs and the 🚩 flag never move.</p>
       <h3>3. Battle!</h3><p>Move onto an enemy piece (yellow box) to attack. Both pieces are shown. <b>The bigger number wins.</b> The same number? Both are out.</p>
-      <p>⭐ The 🐭 Mouse beats the 🐉 Dragon, but only when the Mouse attacks.<br>⭐ 💣 Bombs knock out any attacker, except the 🦡 Badger, who clears them.<br>⭐ Once a piece is shown, the other side remembers it. 👁 marks your pieces they've seen.</p>
+      <p>⭐ The 🐭 Mouse beats the 🐉 Dragon, but only when the Mouse attacks.<br>⭐ 💣 Bombs knock out any attacker, except the 🦡 Badger, who clears them.<br>⭐ A battle shows both pieces. 👀 Stay shown: found pieces stay face-up with a 👁. 🧠 Memory: they turn secret again, so remember them! 👁 on your pieces means the other side has seen them.</p>
       <h3>Pieces</h3><div class="ptable">${C.ORDER.map(army).join('')}</div>
       <h3>Board sizes</h3><p>🏰 Classic 10×10 gives each side 40 pieces. ⚡ Quick 8×8 has fewer of some pieces (⬇️):</p>${armyTable('q')}
       <h3>👥 Team Battle (4 players)</h3><p>Two boards side by side. Your partner plays on the other board, against the other team. Every enemy piece you knock out goes to your <b>partner</b> 🎁, and theirs come to you. On your turn you can move, <b>or</b> drop one of your extra pieces (even 💣 bombs) onto an empty square in your home rows. Dropped pieces are secret, just like your army at the start: the other team sees only <b>?</b></p>
@@ -778,7 +780,7 @@ async function hostGame() {
     const peer = await createPeer(hostPeerId(code));
     NET.mode = 'host'; NET.peer = peer; NET.code = code; NET.mySeat = 0;
     const team = opts.players === 4;
-    NET.lobby = { mode: team ? 'team' : 'duel', size: opts.size, level: opts.level, turnTime: savedTurnTime(), seats: Array.from({ length: team ? 4 : 2 }, (_, i) => (i === 0 ? { name: myName(), kind: 'human', userId: account.user?.id || null, peerId: peer.id } : { name: '', kind: 'open' })) };
+    NET.lobby = { mode: team ? 'team' : 'duel', size: opts.size, level: opts.level, memory: opts.found === 'hide', turnTime: savedTurnTime(), seats: Array.from({ length: team ? 4 : 2 }, (_, i) => (i === 0 ? { name: myName(), kind: 'human', userId: account.user?.id || null, peerId: peer.id } : { name: '', kind: 'open' })) };
     NET.net = new NetHost(peer, code, { onJoin: hostOnJoin, onMessage: hostOnMessage, onLeave: hostOnLeave });
     setupMedia(peer);
     clearTimers(); G = null;
@@ -853,7 +855,7 @@ function hostStart() {
   const L = NET.lobby;
   if (!L.seats.every((p) => p.kind !== 'open')) return;
   clearTimers();
-  const s = C.newMatch({ mode: L.mode, size: L.size, seats: L.seats.map((p) => ({ name: p.name, kind: p.kind, level: L.level, userId: p.userId || null, peerId: p.peerId || null, cam: !!p.cam, mic: !!p.mic })) });
+  const s = C.newMatch({ mode: L.mode, size: L.size, memory: !!L.memory, seats: L.seats.map((p) => ({ name: p.name, kind: p.kind, level: L.level, userId: p.userId || null, peerId: p.peerId || null, cam: !!p.cam, mic: !!p.mic })) });
   for (const c of [setupClock, ...boardClocks]) c.reset();
   G = { role: 'host', turnTime: L.turnTime || 0, st: s, me: NET.mySeat, local: [NET.mySeat], draft: { [NET.mySeat]: draftFrom(C.smartLayout(s.size)) }, sel: null, pick: null, timers: [0, 0], shown: new Set() };
   ui = null;
