@@ -24,6 +24,11 @@ A collection of small touch games for kids, made for iPad (Safari) and working i
 ## Family accounts and avatars
 Pinochle, Tile Tycoon, Yaniv, Casino, Chinese Patience, Mind Match, Capture the Flag and Letter Lists share one family account (name + PIN). Signed-in players can tap **🎨 Avatar** to build a cartoon face (skin, nose, hair and hair color, eyes, eyebrows, mouth, hats, extras like face paint or glasses, clothes and a patterned background). It shows at the table in all eight games and on the Leaderboard page. Avatars need [`pinochle/supabase/pinochle.sql`](pinochle/supabase/pinochle.sql) run again once in Supabase (it is safe to re-run).
 
+**Forgot a PIN?** A grown-up can set a new one. Run [`pinochle/supabase/admin_reset_pin.sql`](pinochle/supabase/admin_reset_pin.sql) once in the Supabase SQL Editor; after that, `select pinochle_admin_reset_pin('Danny', '5678');` in the SQL Editor gives Danny the PIN 5678 and signs them out on every device. Only people signed in to the Supabase dashboard can run it; the website can't.
+
+## Favorites
+Tapping the ☆ on a game tile on the home page pins it to a **⭐ My Favorites** section at the top; the other games stay in their sections (A–Z). Favorites are saved on that device (`jamesGames.favorites` in localStorage), so no sign-in is needed.
+
 ## Adding a new game
 See [`CLAUDE.md`](CLAUDE.md). In short: make a new folder with an `index.html` and a `thumb.jpg`, add a 🏠 link back to `../`, and add one entry to the `GAMES` list in the root `index.html`.
 
