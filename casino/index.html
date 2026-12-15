@@ -164,6 +164,12 @@ table.stable td,table.stable th{padding:4px;border-bottom:1px solid rgba(255,255
   .btn{min-height:54px;font-size:18px;padding:0 14px}
   .menugrid{grid-template-columns:1fr}
 }
+/* Phones: room for the host's 👥 in the top bar (the room code is in the 👥 panel). */
+@media (max-width:500px){
+  header{gap:4px;padding:6px 8px}
+  header .icon{min-width:42px;height:42px;font-size:19px;padding:0 4px;border-radius:12px}
+  #roomTag{display:none}
+}
 </style>
 </head>
 <body>

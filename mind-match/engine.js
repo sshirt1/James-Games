@@ -1,10 +1,10 @@
 // Mind Match rules (no screen code; also runs in Node for the tests).
 // Everyone at the table gets the same 54 picture cards. Each round shows a topic word, and every player
 // secretly picks the 3 or 5 pictures that fit it best, in order. Then everyone's picks are shown.
-//  - Teams mode: partners score 1 point for each picture they both picked (+1 more for each one in the
-//    same spot when the order bonus is on).
-//  - Everyone mode: you score 1 point for each picture you share with each other player (+1 for the
-//    same spot with the bonus on).
+//  - Teams mode: partners score 1 point for each picture they both picked. With the order bonus on, +1 more
+//    for each spot that matches from the top (1st, 2nd, ...) until the first spot that's different.
+//  - Everyone mode: you score 1 point for each picture you share with each other player (and the order
+//    bonus with each other player, counted the same way).
 //  - Duo mode: exactly 2 players on one team, no opponents. Scored like teams; you play a set number
 //    of rounds and try to beat your best score.
 // The game ends at a target score or after a set number of rounds, as the host chose (Duo: always rounds).
@@ -13,32 +13,73 @@
 
   const DECK_SIZE = 54;
 
-  const TOPICS = [
-    'Summer', 'Winter', 'Spring', 'Fall', 'Scary', 'Birthday', 'Grandma', 'Grandpa', 'School', 'Yummy',
-    'Gross', 'Loud', 'Quiet', 'Fast', 'Slow', 'Soft', 'Spiky', 'Happy', 'Sad', 'Funny', 'Silly', 'Beach',
-    'Camping', 'Christmas', 'Halloween', 'Space', 'Ocean', 'Farm', 'Zoo', 'Jungle', 'Kitchen', 'Bedtime',
-    'Morning', 'Party', 'Music', 'Sports', 'Teacher', 'Doctor', 'Superhero', 'Pirate', 'Princess', 'Robot',
-    'Magic', 'Dreams', 'Vacation', 'Rainy day', 'Snow day', 'Weekend', 'Breakfast', 'Dessert', 'Rich',
-    'Old', 'New', 'Tiny', 'Huge', 'Heavy', 'Hot', 'Cold', 'Sweet', 'Sour', 'Smelly', 'Shiny', 'Colorful',
-    'Red', 'Blue', 'Green', 'Yellow', 'Round', 'Bouncy', 'Sticky', 'Noisy', 'Dangerous', 'Cozy', 'Fancy',
-    'Cute', 'Cool', 'Weird', 'Adventure', 'Family', 'Friends', 'Mom', 'Dad', 'Baby', 'Pets', 'Garden',
-    'City', 'Desert', 'Mountains', 'Island', 'Travel', 'Airport', 'Restaurant', 'Picnic', 'Movie night',
-    'Sleepover', 'Video games', 'Art', 'Science', 'Math', 'Reading', 'Playground', 'Circus', 'Fair',
-    'Treasure', 'Royal', 'Wild', 'Strong', 'Brave', 'Lazy', 'Busy', 'Night', 'Sunshine', 'Rainbow',
-    'Storm', 'Fire', 'Water', 'Sky', 'Underground', 'Inventions', 'Cleaning', 'Bath time', 'Exercise',
-    'Healthy', 'Junk food', 'Chores', 'Money', 'Gift', 'Surprise', 'Lucky', 'Mystery', 'Detective', 'Spy',
-    'Monster', 'Ghost', 'Alien', 'Wizard', 'Fairy tale', 'Cowboy', 'Knight', 'Chef', 'Farmer',
-    'Firefighter', 'Musician', 'Athlete', 'Astronaut', 'Grown-ups', 'Kids', 'Old-fashioned', 'The future',
-    'Celebration', 'Thanksgiving', "Valentine's Day", 'Easter', 'New Year', 'Road trip', 'Hospital',
-    'Museum', 'Library', 'Shopping', 'Rainforest', 'Arctic', 'Wedding', 'Love', 'Teamwork', 'Relaxing',
-    'Exciting', 'Boring', 'Annoying', 'Messy', 'Clean', 'Wet', 'Hairy', 'Stripy', 'Spotty', 'Crunchy',
-    'Squishy', 'Delicious', 'Expensive', 'Useful', 'Pretty', 'Fun', 'Things that fly', 'Things that swim',
-    'Things with wheels', 'Makes a noise', 'Fits in a pocket', 'Bigger than a car', 'At the beach',
-    'In the fridge', 'I want one!', 'Best day ever', 'Worst day ever', 'Lunch box', 'Pajamas', 'Snack time',
-    'Holiday', 'Outdoors', 'Indoors', 'Hard work', 'Super easy', 'Grandparents’ house', 'Mornings',
-    'Bad weather', 'Good luck', 'Danger!', 'Sleepy', 'Hungry', 'Thirsty', 'Itchy', 'Brown', 'Orange',
-    'Pink', 'Black and white', 'Gold', 'Nature', 'Machines', 'Water fun', 'Winter sports', 'Hot day',
-  ];
+  // Each word, with the picture themes it fits (cards.js gives every picture its themes as t).
+  // A game only uses words that at least MIN_FIT of its 54 pictures fit, so every word has some good picks.
+  const TOPIC_THEMES = {
+    "Summer": "summer beach hot", "Winter": "winter holiday", "Spring": "spring garden", "Fall": "fall",
+    "Scary": "mystery night weather wild", "Birthday": "party sweet surprise", "Grandma": "old family love cozy", "Grandpa": "old family love",
+    "School": "school kids", "Yummy": "food sweet", "Gross": "food weather", "Loud": "loud music crowd",
+    "Quiet": "quiet sleepy", "Fast": "fast wheels sports", "Slow": "sleepy quiet old", "Soft": "cozy baby tiny pets",
+    "Happy": "happy fun party", "Sad": "weather quiet old", "Funny": "happy fun show", "Silly": "happy fun show",
+    "Beach": "beach water summer", "Camping": "adventure nature fire night", "Christmas": "holiday winter party", "Halloween": "mystery night holiday",
+    "Space": "space sky night", "Ocean": "water beach", "Farm": "farm animals", "Zoo": "animals wild",
+    "Jungle": "wild nature adventure", "Kitchen": "food home", "Bedtime": "sleepy night cozy", "Morning": "sleepy home food weather",
+    "Party": "party music happy", "Music": "music show", "Sports": "sports active", "Teacher": "school kids",
+    "Superhero": "fast sky active show", "Princess": "royal fancy", "Robot": "machines space", "Magic": "mystery show night",
+    "Dreams": "sleepy sky space quiet", "Vacation": "travel beach summer", "Rainy day": "weather water", "Snow day": "winter",
+    "Weekend": "fun family home", "Breakfast": "food sweet home", "Dessert": "sweet", "Rich": "money royal fancy",
+    "Old": "old", "New": "baby machines spring", "Tiny": "tiny baby", "Huge": "big crowd",
+    "Heavy": "big machines", "Hot": "hot fire summer", "Cold": "winter water", "Sweet": "sweet love baby",
+    "Shiny": "royal money night party", "Colorful": "colors party", "Round": "sports food toys", "Bouncy": "fun active toys",
+    "Noisy": "loud music", "Dangerous": "fast adventure fire wild", "Cozy": "cozy home sleepy", "Fancy": "fancy royal",
+    "Cute": "baby tiny pets", "Cool": "fast winter music", "Weird": "mystery show", "Adventure": "adventure travel",
+    "Family": "family love", "Friends": "happy crowd love", "Mom": "family love home", "Dad": "family",
+    "Baby": "baby", "Pets": "pets animals", "Garden": "garden spring", "City": "town crowd",
+    "Desert": "hot", "Mountains": "nature adventure winter", "Island": "beach water", "Travel": "travel wheels sky",
+    "Airport": "travel sky", "Restaurant": "food town fancy", "Picnic": "food summer nature", "Movie night": "show night cozy",
+    "Sleepover": "sleepy cozy happy", "Video games": "machines fun toys", "Art": "colors school", "Science": "school space machines",
+    "Reading": "school quiet", "Playground": "fun kids", "Circus": "show fun", "Fair": "fun party crowd",
+    "Treasure": "money royal adventure", "Royal": "royal fancy", "Wild": "wild animals adventure", "Strong": "big sports machines active",
+    "Brave": "adventure fire sports", "Lazy": "sleepy pets", "Busy": "crowd town work", "Night": "night",
+    "Sunshine": "summer hot happy", "Rainbow": "colors weather", "Storm": "weather", "Fire": "fire hot",
+    "Water": "water", "Sky": "sky", "Underground": "mystery adventure", "Bath time": "water home baby",
+    "Exercise": "active sports", "Healthy": "healthy active", "Junk food": "food", "Chores": "home work",
+    "Money": "money", "Gift": "party holiday love", "Surprise": "surprise party", "Lucky": "money party happy",
+    "Mystery": "mystery", "Monster": "mystery wild big", "Wizard": "mystery royal night", "Fairy tale": "royal old mystery",
+    "Cowboy": "farm animals", "Chef": "food work", "Farmer": "farm work", "Firefighter": "fire work",
+    "Musician": "music show", "Athlete": "sports active", "Astronaut": "space sky", "Grown-ups": "family work old",
+    "Kids": "kids fun", "Old-fashioned": "old", "The future": "machines space fast", "Celebration": "party holiday crowd",
+    "Thanksgiving": "family food fall", "Valentine's Day": "love sweet", "Easter": "holiday spring", "New Year": "party night holiday",
+    "Road trip": "travel wheels", "Museum": "old school", "Library": "school quiet", "Shopping": "money town",
+    "Arctic": "winter", "Wedding": "love fancy party", "Love": "love family", "Teamwork": "sports crowd work family",
+    "Relaxing": "sleepy quiet beach cozy", "Exciting": "fast fun adventure surprise", "Boring": "quiet work old", "Messy": "kids food weather colors",
+    "Clean": "home water", "Wet": "water weather", "Hairy": "animals wild pets", "Delicious": "food sweet",
+    "Expensive": "money fancy royal", "Useful": "machines work home", "Pretty": "garden spring colors fancy", "Fun": "fun happy",
+    "Things that fly": "sky", "Things that swim": "water beach", "Things with wheels": "wheels", "Makes a noise": "loud music machines",
+    "Fits in a pocket": "tiny money machines", "Bigger than a car": "big", "At the beach": "beach", "I want one!": "toys pets sweet machines",
+    "Best day ever": "happy fun party", "Worst day ever": "weather work", "Snack time": "food sweet", "Pajamas": "sleepy cozy",
+    "Holiday": "holiday travel", "Outdoors": "nature adventure", "Indoors": "home cozy", "Hard work": "work sports",
+    "Super easy": "sleepy quiet", "Grandparents' house": "old cozy family", "Bad weather": "weather", "Good luck": "sports party",
+    "Danger!": "fast adventure fire wild", "Sleepy": "sleepy", "Hungry": "food", "Thirsty": "hot water food",
+    "Nature": "nature", "Machines": "machines wheels", "Water fun": "water beach summer fun", "Winter sports": "winter sports",
+    "Hot day": "hot summer", "Dance": "music show active", "Friendship": "happy love", "Excited": "surprise happy party",
+    "Proud": "sports party school", "Peaceful": "quiet nature sleepy", "Home": "home family cozy", "Far away": "travel space sky",
+    "Hometown": "town home", "Wow!": "big surprise sky", "Feelings": "happy love surprise quiet",
+    "Clothes": "clothes", "Dress up": "clothes show royal fancy", "Hats": "clothes",
+  };
+  const TOPICS = Object.keys(TOPIC_THEMES);
+  const MIN_FIT = 6;
+
+  // The words that fit this deck well enough (all words when the pictures have no themes, as in the tests).
+  function wordsFor(deck, tags) {
+    if (!tags) return TOPICS.slice();
+    const fits = (w) => {
+      const want = TOPIC_THEMES[w].split(' ');
+      return deck.filter((id) => (tags[id] || []).some((t) => want.includes(t))).length;
+    };
+    const ok = TOPICS.filter((w) => fits(w) >= MIN_FIT);
+    return ok.length >= 20 ? ok : TOPICS.slice();
+  }
 
   // ---------------------------------------------------------------- random numbers (seeded, so tests repeat)
   function rng(seed) {
@@ -53,7 +94,8 @@
 
   // ---------------------------------------------------------------- setup
   // opts: { players: [{name, ...}], mode: 'teams'|'everyone'|'duo', teams: [[seat, seat], ...] (teams mode),
-  //         picks: 3|5, orderBonus: bool, end: {type: 'points'|'rounds', value}, bank: [ids], seed }
+  //         picks: 3|5, orderBonus: bool, end: {type: 'points'|'rounds', value}, bank: [ids], seed,
+  //         tags: {id: [themes]} (optional: then only words that fit this deck are used) }
   function checkSetup(opts) {
     const n = opts.players.length;
     if (opts.mode === 'teams') {
@@ -92,7 +134,7 @@
       sides: teams,                         // who scores together (a team of 2, or one player)
       scores: teams.map(() => 0),
       deck: shuffle(opts.bank.slice(), r).slice(0, DECK_SIZE),
-      topicBag: shuffle(TOPICS.slice(), r),
+      topicPool: null, topicBag: null,
       round: 0, topic: '', phase: 'pick',
       picks: Array(n).fill(null).map(() => []),
       locked: Array(n).fill(false),
@@ -100,12 +142,14 @@
       history: [],                         // [{round, topic, points:[per side]}]
       winners: null,
     };
+    S.topicPool = wordsFor(S.deck, opts.tags);
+    S.topicBag = shuffle(S.topicPool.slice(), r);
     startRound(S);
     return S;
   }
 
   function nextTopic(S) {
-    if (!S.topicBag.length) S.topicBag = shuffle(TOPICS.slice(), rng(Date.now()));
+    if (!S.topicBag.length) S.topicBag = shuffle((S.topicPool || TOPICS).slice(), rng(Date.now()));
     return S.topicBag.pop();
   }
 
@@ -159,7 +203,10 @@
   // How well two players' picks match.
   function compare(a, b) {
     const shared = a.filter((id) => b.includes(id));
-    const same = a.filter((id, i) => b[i] === id);
+    // The order bonus only counts spots that match from the top: 1st, then 2nd, ... and stops at the
+    // first spot that's different (a match in 3rd place alone is just a match).
+    const same = [];
+    for (let i = 0; i < a.length && a[i] === b[i]; i++) same.push(a[i]);
     return { shared, same };
   }
   const pairPoints = (S, a, b) => { const c = compare(a, b); return c.shared.length + (S.orderBonus ? c.same.length : 0); };
@@ -234,7 +281,7 @@
   const maxRound = (S) => S.pickCount * (S.orderBonus ? 2 : 1);
 
   const api = {
-    DECK_SIZE, TOPICS, rng, shuffle, checkSetup, defaultTeams, newGame, setTopic, lockIn, unlock, waitingFor, allIn,
+    DECK_SIZE, TOPICS, TOPIC_THEMES, MIN_FIT, wordsFor, rng, shuffle, checkSetup, defaultTeams, newGame, setTopic, lockIn, unlock, waitingFor, allIn,
     compare, pairPoints, reveal, nextRound, places, sideOf, cleanTopic, maxRound,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

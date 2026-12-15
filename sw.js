@@ -2,10 +2,10 @@
 // but always picks up new versions when there is a connection.
 // Every game on the site shares one cache storage, so only touch caches with our own prefix.
 const PREFIX = 'james-games-';
-const CACHE = PREFIX + 'v19';
+const CACHE = PREFIX + 'v28';
 // The home page and the small games. Bigger games (like dominoes/) have their own sw.js.
 const FILES = ['./', './index.html', './manifest.json', './icon-512.png', './dominoes/thumb.jpg',
-  './stats/', './stats/index.html',
+  './stats/', './stats/index.html', './stats/medals.js',
   './casino/', './casino/index.html', './casino/engine.js', './casino/game.js', './casino/net.js', './casino/thumb.jpg',
   './charge-rush/', './charge-rush/index.html', './charge-rush/thumb.jpg',
   './tile-tycoon/', './tile-tycoon/index.html', './tile-tycoon/engine.js', './tile-tycoon/game.js', './tile-tycoon/net.js', './tile-tycoon/media.js', './tile-tycoon/thumb.jpg',
@@ -13,10 +13,15 @@ const FILES = ['./', './index.html', './manifest.json', './icon-512.png', './dom
   './capture-the-flag/', './capture-the-flag/index.html', './capture-the-flag/engine.js', './capture-the-flag/game.js', './capture-the-flag/net.js', './capture-the-flag/thumb.jpg',
   './chinese-patience/', './chinese-patience/index.html', './chinese-patience/engine.js', './chinese-patience/game.js', './chinese-patience/net.js', './chinese-patience/thumb.jpg',
   './mind-match/', './mind-match/index.html', './mind-match/engine.js', './mind-match/game.js', './mind-match/net.js', './mind-match/cards.js', './mind-match/thumb.jpg',
+  './family-game/', './family-game/index.html', './family-game/engine.js', './family-game/game.js', './family-game/net.js', './family-game/questions.js', './family-game/thumb.jpg',
   './letter-lists/', './letter-lists/index.html', './letter-lists/engine.js', './letter-lists/game.js', './letter-lists/net.js', './letter-lists/words.js', './letter-lists/thumb.jpg',
-  // shared with Pinochle: online play and family accounts (Tile Tycoon, Yaniv, Casino, Chinese Patience, Mind Match, Capture the Flag and Letter Lists load these)
+  './dogdoku/', './dogdoku/index.html', './dogdoku/engine.js', './dogdoku/game.js', './dogdoku/dogs.js', './dogdoku/thumb.jpg',
+  './draw-guess/', './draw-guess/index.html', './draw-guess/engine.js', './draw-guess/game.js', './draw-guess/net.js', './draw-guess/pad.js', './draw-guess/words.js', './draw-guess/thumb.jpg',
+  './pocket-pet/', './pocket-pet/index.html', './pocket-pet/game.js', './pocket-pet/pet.js', './pocket-pet/draw.js', './pocket-pet/rooms.js', './pocket-pet/thumb.jpg',
+  './two-truths/', './two-truths/index.html', './two-truths/engine.js', './two-truths/game.js', './two-truths/net.js', './two-truths/thumb.jpg',
+  // shared with Pinochle: online play and family accounts (Tile Tycoon, Yaniv, Casino, Chinese Patience, Mind Match, Capture the Flag, Letter Lists, Two Truths, Draw & Guess, the Family Game, Dogdoku and Pocket Pet load these)
   './pinochle/vendor/peerjs.min.js', './pinochle/vendor/supabase.js', './pinochle/js/account.js', './pinochle/js/config.js',
-  './pinochle/js/avatar.js', './pinochle/js/media.js'];
+  './pinochle/js/avatar.js', './pinochle/js/media.js', './pinochle/js/hosttools.js'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith(PREFIX) && k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
