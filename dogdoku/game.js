@@ -9,8 +9,8 @@ const D = window.Dogdoku;
 const KEY = 'dogdoku.v1';
 const HINTS = 2;  // sniffs per level
 const LIVES = 3;
-// Pen colors, one per pen (up to 9).
-const PEN = ['#9be08f', '#8fcfff', '#ffc27a', '#cfa8ff', '#fff07a', '#ffa8c5', '#7fe8d6', '#e0c49a', '#ff9f8f'];
+// Pen colors, one per pen (up to 10).
+const PEN = ['#9be08f', '#8fcfff', '#ffc27a', '#cfa8ff', '#fff07a', '#ffa8c5', '#7fe8d6', '#e0c49a', '#ff9f8f', '#dcdde3'];
 const DIFF_COLORS = { easy: '#2f9e44', medium: '#f08c00', hard: '#e03131' };
 
 const $ = (id) => document.getElementById(id);

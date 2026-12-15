@@ -230,7 +230,8 @@
     if (L <= 30) return { n: 7, tier: 0 };
     if (L <= 60) return { n: 7, tier: L % 3 === 0 ? 1 : 0 };
     if (L <= 100) return { n: 8, tier: L % 2 === 0 ? 1 : 0 };
-    return { n: 8, tier: L % 5 === 0 ? 2 : 1 };
+    // past 100 the yard keeps growing (smaller squares): 9×9, then 10×10 from 151 on
+    return { n: L <= 150 ? 9 : 10, tier: L % 5 === 0 ? 2 : 1 };
   }
   const levelSeed = (L) => (Math.imul(L, 2654435761) ^ 0x5eed0d06) >>> 0;
   function levelPuzzle(L) {
