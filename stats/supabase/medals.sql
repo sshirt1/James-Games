@@ -47,7 +47,7 @@ with games (game, fn, title) as (values
   ('ctf', 'capture_the_flag_leaderboard', 'Capture the Flag'), ('familygame', 'family_game_leaderboard', 'the Family Game'),
   ('letterlists', 'letter_lists_leaderboard', 'Letter Lists'), ('mindmatch', 'mind_match_leaderboard', 'Mind Match'),
   ('tiletycoon', 'tiletycoon_leaderboard', 'Tile Tycoon'), ('drawguess', 'draw_guess_leaderboard', 'Draw & Guess'),
-  ('twotruths', 'two_truths_leaderboard', 'Two Truths')),
+  ('twotruths', 'two_truths_leaderboard', 'Two Truths'), ('islandbuilders', 'island_builders_leaderboard', 'Island Builders')),
 common (field, min, name, ico, need, tier, sort) as (values
   ('wins', 1, 'First Win', '🏆', 'Win a game of %s', 1, 1),
   ('wins', 5, 'High Five', '🖐️', 'Win 5 games of %s', 1, 2),
@@ -97,6 +97,10 @@ special (game, field, min, name, ico, need, tier, sort) as (values
   ('twotruths', 'fooled', 50, 'Master Fibber', '🤥', 'Fool 50 people with your lie', 3, 21),
   ('twotruths', 'right', 10, 'Lie Detector', '🕵️', 'Find 10 lies', 1, 22),
   ('twotruths', 'right', 50, 'Truth Seeker', '🔎', 'Find 50 lies', 3, 23),
+  ('islandbuilders', 'castles', 10, 'Castle Builder', '🏰', 'Build 10 castles', 1, 20),
+  ('islandbuilders', 'castles', 50, 'King of the Castle', '🤴', 'Build 50 castles', 3, 21),
+  ('islandbuilders', 'longest', 5, 'Road Runner', '🛤️', 'Have the Longest Road in 5 games', 2, 22),
+  ('islandbuilders', 'rangers', 10, 'Raccoon Chaser', '🦝', 'Play 10 Rangers', 1, 23),
   -- Dogdoku (the Dog Path)
   ('dogdoku', 'bestStreak', 3, 'Good Pup', '🔥', 'Win 3 levels in a row', 1, 1),
   ('dogdoku', 'bestStreak', 5, 'Fetch Fan', '🔥', 'Win 5 levels in a row', 1, 2),
@@ -191,7 +195,8 @@ begin
     ('ctf', 'capture_the_flag_game_players'), ('familygame', 'family_game_game_players'),
     ('letterlists', 'letter_lists_game_players'), ('mindmatch', 'mind_match_game_players'),
     ('tiletycoon', 'tiletycoon_game_players'), ('drawguess', 'draw_guess_game_players'),
-    ('twotruths', 'two_truths_game_players'), ('dogdoku', 'dogdoku_progress')) as x (game, tbl)
+    ('twotruths', 'two_truths_game_players'), ('islandbuilders', 'island_builders_game_players'),
+    ('dogdoku', 'dogdoku_progress')) as x (game, tbl)
   loop
     if to_regclass('public.' || t.tbl) is null then continue; end if;
     execute format('drop trigger if exists jg_medals on public.%I', t.tbl);
