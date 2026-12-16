@@ -903,7 +903,7 @@ function playHTML() {
   const host = isHost(), r = rd(), me = meP();
   const cards = NET.role === 'screen' ? [] : myCards();
   const showBoard = NET.role === 'screen' || (host && bigScreen) || !cards.length;
-  let h = '';
+  let h = '', cardsH = '';
   if (host) h += hostControlsHTML();
   h += callBoxHTML(NET.role === 'screen' || (host && bigScreen));
   h += winnersHTML(winnersNow());
@@ -912,9 +912,11 @@ function playHTML() {
     if (cards.length) {
       const mode = markMode();
       if (cfg().marks === 'choose') h += `<div class="row small">${seg([['auto', '🤖 Auto-mark'], ['tap', '✋ I’ll tap']], mode, 'myMarks')}</div>`;
-      h += `<div class="cards n${Math.min(cards.length, 4)}">${cards.map((cells, k) => cardHTML(cells, k, mode)).join('')}</div>`;
+      cardsH = `<div class="cards n${Math.min(cards.length, 4)}">${cards.map((cells, k) => cardHTML(cells, k, mode)).join('')}</div>`;
     }
   }
+  // One card on a wide screen: the call on the left and a big card on the right.
+  h = cardsH && cards.length === 1 && !showBoard ? `<div class="playgrid"><div class="side">${h}</div>${cardsH}</div>` : h + cardsH;
   if (!host && me && !me.c && NET.role === 'player') h += '<p class="soft center">👀 You’re watching this round (no cards).</p>';
   return h;
 }
@@ -935,7 +937,7 @@ function cardHTML(cells, k, mode) {
     const inner = cellInner(th, it);
     return mode === 'tap' ? `<button class="${cls}" data-a="mark" data-v="${k}:${i}">${inner}</button>` : `<div class="${cls}">${inner}</div>`;
   };
-  const head = th.cols.map((c) => `<div class="ch" style="--c:${c.color}">${th.numbers ? esc(c.name) : `<span>${esc(c.emoji)}</span><small class="${headClass(c.name)}">${esc(c.name)}</small>`}</div>`).join('');
+  const head = th.cols.map((c) => `<div class="ch" style="--c:${c.color}">${th.numbers ? esc(c.name) : `<span>${esc(c.emoji)}</span><small>${esc(c.name)}</small>`}</div>`).join('');
   const foot = won ? `${medal(myWin().pl)} BINGO!` : secret ? '❓ Secret pattern' : st.away === 0 ? '🎉 BINGO! Tap the button!' : st.away === 1 ? '🔥 1 away!' : `${st.away} to go`;
   return `<div class="card ${long ? 'long' : ''} ${won ? 'won' : secret ? '' : st.away === 0 ? 'hasbingo' : st.away === 1 ? 'near' : ''}">
     <div class="chead">${head}</div><div class="cgrid">${cells.map(cellHTML).join('')}</div>
@@ -1208,37 +1210,73 @@ function useBoard(id) {
 let sampleSeed = 'sample';
 function sampleCardHTML(th) {
   const pool = E.makePool(th, sampleSeed, 15), cells = E.makeCard(pool, sampleSeed, 'preview', true);
-  const head = th.cols.map((c) => `<div class="ch" style="--c:${c.color}"><span>${esc(c.emoji)}</span><small class="${headClass(c.name)}">${esc(c.name)}</small></div>`).join('');
+  const head = th.cols.map((c) => `<div class="ch" style="--c:${c.color}"><span>${esc(c.emoji)}</span><small>${esc(c.name)}</small></div>`).join('');
   return `<div class="card sample"><div class="chead">${head}</div><div class="cgrid">${cells.map((ref) => (ref === E.FREE ? '<div class="cell free"><span class="ce">⭐</span><span class="ct">FREE</span></div>' : `<div class="cell">${cellInner(th, E.item(th, ref))}</div>`)).join('')}</div></div>`;
-}
-// Column names: smaller when a word or the name is long.
-const headClass = (t) => { const w = Math.max(...t.split(/\s+/).map((x) => x.length)); return w > 11 || t.length > 22 ? 'xs' : w > 8 || t.length > 14 ? 's' : ''; };
-// A text size for a square: longer words and longer items get smaller text (fitCells() shrinks any that still spill over).
-function sizeClass(t) {
-  const word = Math.max(...t.split(/\s+/).map((w) => w.length)), len = word + (t.length > 16 ? 3 : 0);
-  return t.length > 28 || word > 13 ? 'xxs' : len > 9 ? 'xs' : len > 6 ? 's' : '';
 }
 function cellInner(th, it) {
   if (th.numbers) return `<span class="cn">${esc(it.t)}</span>`;
   if (th.emojiOnly) return `<span class="ce big">${it.e}</span>`;
-  const sz = sizeClass(it.t);
-  return `${it.e ? `<span class="ce${sz === 'xxs' ? ' sm' : ''}">${it.e}</span>` : ''}<span class="ct ${sz}">${esc(it.t)}</span>${it.s && !th.facts ? `<span class="cs">${esc(it.s)}</span>` : ''}`;
+  return `${it.e ? `<span class="ce">${it.e}</span>` : ''}<span class="ct">${esc(it.t)}</span>${it.s && !th.facts ? `<span class="cs">${esc(it.s)}</span>` : ''}`;
 }
-// Shrink the text in any square where it doesn't fit, so long items are never cut off.
+/* One text size for a whole card (and for the column names), so the card looks tidy:
+   start big, and step down until every square's text fits without splitting a word.
+   Cards side by side get the same size. Sizes are remembered for the same card at the same width. */
+const fitMemo = new Map();
+const cellFits = (el) => { const c = el.parentElement; return c.scrollHeight <= c.clientHeight + 1 && el.scrollWidth <= el.clientWidth + 1 && c.scrollWidth <= c.clientWidth + 1; };
+const headFits = (el) => el.scrollWidth <= el.clientWidth + 1 && el.offsetHeight <= parseFloat(el.style.fontSize) * 1.1 * 2 + 2;
+function fitUniform(els, fits, key) {
+  els.forEach((e) => { e.style.fontSize = ''; });
+  const base = parseFloat(getComputedStyle(els[0]).fontSize);
+  let size = Math.min(base, fitMemo.get(key) || base);
+  const set = (x) => els.forEach((e) => { e.style.fontSize = `${x}px`; });
+  set(size);
+  while (size > 6 && !els.every(fits)) { size -= 0.5; set(size); }
+  fitMemo.set(key, size);
+  return size;
+}
+// Below this size, long words are hyphenated ("Nondiscrimi-nation") rather than making the whole card tiny.
+const HYPHEN_BELOW = 11;
+function fitSquares(card, cts, key) {
+  const memo = fitMemo.get(`${key}:who`);
+  cts.forEach((e) => e.classList.remove('hy'));
+  const plain = fitUniform(cts, cellFits, key);
+  if (plain >= HYPHEN_BELOW) return { size: plain, hy: false };
+  // Only the squares with a word too wide to fit at a readable size get hyphenated.
+  let wide = memo;
+  if (!wide) {
+    cts.forEach((e) => { e.style.fontSize = `${HYPHEN_BELOW}px`; });
+    wide = cts.map((e) => e.scrollWidth > e.clientWidth + 1);
+    fitMemo.set(`${key}:who`, wide);
+  }
+  cts.forEach((e, i) => e.classList.toggle('hy', wide[i]));
+  const hy = fitUniform(cts, cellFits, `${key}:hy`);
+  if (hy > plain) return { size: hy, hy: true };
+  cts.forEach((e) => e.classList.remove('hy'));
+  return { size: plain, hy: false };
+}
 function fitCells() {
-  for (const el of document.querySelectorAll('.cell .ct')) {
-    const cell = el.parentElement;
-    if (!cell.clientHeight) continue;
-    let size = parseFloat(getComputedStyle(el).fontSize), n = 0;
-    while ((cell.scrollHeight > cell.clientHeight + 1 || el.scrollWidth > cell.clientWidth + 1) && size > 6 && n++ < 16) {
-      size -= 0.75; el.style.fontSize = `${size}px`;
+  const groups = new Map();
+  for (const card of document.querySelectorAll('.card')) {
+    if (!card.offsetWidth) continue;
+    const cts = [...card.querySelectorAll('.cell:not(.free) .ct')], heads = [...card.querySelectorAll('.ch small')];
+    const w = card.offsetWidth, sig = (els) => els.map((e) => e.textContent).join('|');
+    const sq = cts.length ? fitSquares(card, cts, `c${w}:${sig(cts)}`) : { size: 0, hy: false };
+    const r = { card, cts, heads, ct: sq.size, hy: sq.hy, hd: heads.length ? fitUniform(heads, headFits, `h${w}:${sig(heads)}`) : 0 };
+    const g = groups.get(card.parentElement) || []; g.push(r); groups.set(card.parentElement, g);
+  }
+  // Cards side by side get the same sizes.
+  for (const g of groups.values()) {
+    const ct = Math.min(...g.map((r) => r.ct || 99)), hd = Math.min(...g.map((r) => r.hd || 99));
+    for (const r of g) {
+      r.cts.forEach((e) => { e.style.fontSize = `${ct}px`; });
+      r.heads.forEach((e) => { e.style.fontSize = `${hd}px`; });
     }
   }
 }
 let fitQueued = false;
 const queueFit = () => { if (!fitQueued) { fitQueued = true; requestAnimationFrame(() => { fitQueued = false; fitCells(); }); } };
 new MutationObserver((list) => { if (list.some((m) => m.addedNodes.length)) queueFit(); }).observe(document.body, { childList: true, subtree: true });
-addEventListener('resize', () => { document.querySelectorAll('.cell .ct[style]').forEach((el) => el.removeAttribute('style')); queueFit(); });
+addEventListener('resize', queueFit);
 // What a board has: its columns, how many items each, and anything to know.
 function boardSummaryHTML(th, notes = []) {
   const short = th.cols.filter((c) => c.items.length < 15);
