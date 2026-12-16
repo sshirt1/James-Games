@@ -12,7 +12,7 @@ create table if not exists public.dogdoku_progress (
   plays int not null default 0,          -- Dog Path levels finished (won or lost)
   wins int not null default 0,
   losses int not null default 0,
-  perfects int not null default 0,       -- wins without losing a heart
+  perfects int not null default 0,       -- wins without losing a heart or using a sniff hint
   streak int not null default 0,         -- wins in a row right now
   best_streak int not null default 0,
   perfect_streak int not null default 0, -- perfect wins in a row right now
@@ -63,6 +63,7 @@ $$;
 -- ---------------------------------------------------------------- record a finished level
 -- r = { id, level, won, livesLost, hints, seconds, dogs: [breed ids found] }
 -- Only the level the player is on counts (the same sums as applyResult() in dogdoku/engine.js).
+-- A perfect win: no hearts lost and no sniff hints used.
 create or replace function public.dogdoku_report(r jsonb)
 returns jsonb
 language plpgsql security definer set search_path = public as $$
@@ -71,6 +72,7 @@ declare
   rid text := r ->> 'id';
   lvl int;
   lost int;
+  sniffs int;
   won boolean;
   pr dogdoku_progress%rowtype;
   counted boolean;
@@ -86,6 +88,7 @@ begin
   lvl := (r ->> 'level')::int;
   lost := least(greatest(coalesce((r ->> 'livesLost')::int, 3), 0), 3);
   won := coalesce((r ->> 'won')::boolean, false) and lost < 3;
+  sniffs := least(greatest(coalesce((r ->> 'hints')::int, 0), 0), 99);
 
   insert into dogdoku_progress (player_id) values (me) on conflict do nothing;
   select * into pr from dogdoku_progress where player_id = me for update;
@@ -105,7 +108,7 @@ begin
       pr.streak := pr.streak + 1;
       pr.best_streak := greatest(pr.best_streak, pr.streak);
       pr.stars := pr.stars || (3 - lost)::text;
-      if lost = 0 then
+      if lost = 0 and sniffs = 0 then
         pr.perfects := pr.perfects + 1;
         pr.perfect_streak := pr.perfect_streak + 1;
         pr.best_perfect := greatest(pr.best_perfect, pr.perfect_streak);

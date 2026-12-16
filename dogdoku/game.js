@@ -454,7 +454,7 @@ function winLevel() {
   setTimeout(() => {
     showPanel(`<h2>🎉 ${title}</h2>
       <div class="stars">${[0, 1, 2].map((k) => `<span class="${k < stars ? '' : 'off'}" style="animation-delay:${0.2 + k * 0.25}s">⭐</span>`).join('')}</div>
-      ${lost === 0 ? '<div class="big1">💯 Perfect! No ❤️ lost!</div>' : ''}
+      ${lost === 0 && G.hints === HINTS ? '<div class="big1">💯 Perfect! No ❤️ lost and no sniffs!</div>' : lost === 0 && mode === 'path' ? '<div class="soft">👃 No ❤️ lost! (A perfect is with no sniffs, too.)</div>' : ''}
       <div class="dancers">${dancers}</div>
       ${extra}
       ${fresh.length ? `<div class="big1">🏅 New badge${fresh.length > 1 ? 's' : ''}!</div><div class="medals">${fresh.map((b) => medalHTML(b, 'new')).join('')}</div>` : ''}
@@ -495,8 +495,8 @@ function showHelp() {
       <div class="rule"><span class="ico">🚫</span><span>Dogs <b>never touch</b>, not even at the corners.</span></div>
       <div class="rule"><span class="ico">👆</span><span>Tap where a dog is hiding. Wrong spot? A sneaky 🐱 cat! You lose a ❤️. Lose all 3 and you try again.</span></div>
       <div class="rule"><span class="ico">✖️</span><span><b>Mark</b> crosses out spots with no dog. (Or hold your finger on a spot.)</span></div>
-      <div class="rule"><span class="ico">👃</span><span><b>Sniff</b> shows you where a dog is. You get 2 each level.</span></div>
-      <div class="rule"><span class="ico">🔥</span><span>On the Dog Path, win levels <b>in a row</b> for streak badges. Win with no ❤️ lost for ⭐ perfect badges!</span></div>
+      <div class="rule"><span class="ico">👃</span><span><b>Sniff</b> shows you where a dog is. You get 2 each level (but then the level can’t be ⭐ perfect).</span></div>
+      <div class="rule"><span class="ico">🔥</span><span>On the Dog Path, win levels <b>in a row</b> for streak badges. Win with no ❤️ lost and no 👃 sniffs for ⭐ perfect badges!</span></div>
     </div>
     <div class="row"><button class="btn huge" data-a="closePanel">🐾 Let's play!</button></div>`);
 }
@@ -590,7 +590,7 @@ function badgesHTML() {
   return `<div class="card"><h2>🏅 Badges</h2><p class="soft" style="margin:0">You have <b>${have.size}</b> of ${D.BADGES.length}.
     Best 🔥 streak: <b>${progress.bestStreak}</b> · Best ⭐ perfect streak: <b>${progress.bestPerfect}</b> · Levels beaten: <b>${progress.wins}</b></p>
     ${group('streak', '🔥 Win streaks')}<p class="soft" style="margin:0">Levels in a row without running out of ❤️.</p>
-    ${group('perfect', '⭐ Perfect streaks')}<p class="soft" style="margin:0">Levels in a row without losing a single ❤️.</p>
+    ${group('perfect', '⭐ Perfect streaks')}<p class="soft" style="margin:0">Levels in a row without losing a single ❤️ or using a 👃 sniff.</p>
     ${group('levels', '🏅 Levels beaten')}
     ${group('breeds', '🐕 Dog friends')}
     <div class="row" style="margin-top:14px;justify-content:center"><button class="btn gray" data-a="home">☰ Back</button></div></div>`;
@@ -618,7 +618,15 @@ async function act(a, v) {
     case 'dog': showDog(v); return;
     case 'bark': bark(BREED_BY_ID[v]); return;
     case 'tool': tool = v; document.querySelectorAll('[data-a="tool"]').forEach((b) => b.classList.toggle('on', b.dataset.v === v)); blip(); return;
-    case 'hint': hint(); return;
+    case 'hint':
+      // on the Dog Path, the first sniff of a level still going perfectly spoils the ⭐ perfect: ask first
+      if (G?.mode === 'path' && account.user && G.hints === HINTS && G.lives === LIVES && !G.over) {
+        showPanel(`<h2>👃 Use a sniff?</h2><p style="font-size:19px">Then this level won’t count as ⭐ perfect${progress.perfectStreak ? `, and your ⭐ perfect streak of ${progress.perfectStreak} will end` : ''}.</p>
+          <div class="row"><button class="btn gray" data-a="closePanel">🐾 No, I’ll keep looking</button><button class="btn" data-a="hintYes">👃 Yes, sniff</button></div>`);
+        return;
+      }
+      hint(); return;
+    case 'hintYes': closePanel(); hint(); return;
     case 'clearMarks':
       if (!G.marks.length) { toast('No ✖ marks to clear'); return; }
       showPanel(`<h2>🧽 Clear your ✖ marks?</h2><div class="row"><button class="btn gray" data-a="closePanel">No</button><button class="btn" data-a="clearYes">Yes, clear</button></div>`);

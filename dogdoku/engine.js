@@ -358,7 +358,8 @@
   function newProgress() {
     return { level: 1, plays: 0, wins: 0, losses: 0, perfects: 0, streak: 0, bestStreak: 0, perfectStreak: 0, bestPerfect: 0, stars: '', dogs: {} };
   }
-  // r = { level, won, livesLost, dogs: [breed ids found] }. Only the level you are on counts.
+  // r = { level, won, livesLost, hints, dogs: [breed ids found] }. Only the level you are on counts.
+  // A perfect win: no ❤️ lost and no 👃 sniffs used.
   function applyResult(p0, r) {
     const p = { ...newProgress(), ...p0, dogs: { ...(p0 && p0.dogs) } };
     if (r.level !== p.level) return p;
@@ -368,7 +369,7 @@
     if (won) {
       p.level++; p.wins++; p.streak++; p.bestStreak = Math.max(p.bestStreak, p.streak);
       p.stars += String(3 - lost);
-      if (lost === 0) { p.perfects++; p.perfectStreak++; p.bestPerfect = Math.max(p.bestPerfect, p.perfectStreak); } else p.perfectStreak = 0;
+      if (lost === 0 && !((r.hints | 0) > 0)) { p.perfects++; p.perfectStreak++; p.bestPerfect = Math.max(p.bestPerfect, p.perfectStreak); } else p.perfectStreak = 0;
     } else { p.losses++; p.streak = 0; p.perfectStreak = 0; }
     for (const b of (r.dogs || []).slice(0, 12)) if (/^[a-z]{2,16}$/.test(b)) p.dogs[b] = (p.dogs[b] || 0) + 1;
     return p;
@@ -379,7 +380,7 @@
     ...[[3, 'Good Pup'], [5, 'Fetch Fan'], [10, 'Top Dog'], [15, 'Pack Leader'], [20, 'Super Sniffer'], [30, 'Best in Show'], [40, 'Hot Dog'], [50, 'Dog Star'], [75, 'Howling Hero'], [100, 'Legend of the Leash']]
       .map(([v, name]) => ({ id: 'streak' + v, kind: 'streak', v, name, ico: '🔥', need: `Win ${v} levels in a row without running out of ❤️`, has: (p) => p.bestStreak >= v })),
     ...[[1, 'Clean Paws'], [3, 'Tidy Tails'], [5, 'Pawfect'], [10, 'Golden Bone'], [15, 'Shiny Coat'], [20, 'Crystal Collar'], [30, 'Royal Kennel'], [50, 'Diamond Dog']]
-      .map(([v, name]) => ({ id: 'perfect' + v, kind: 'perfect', v, name, ico: '⭐', need: v === 1 ? 'Win a level without losing a ❤️' : `Win ${v} levels in a row without losing a ❤️`, has: (p) => p.bestPerfect >= v })),
+      .map(([v, name]) => ({ id: 'perfect' + v, kind: 'perfect', v, name, ico: '⭐', need: v === 1 ? 'Win a level without losing a ❤️ or sniffing' : `Win ${v} levels in a row without losing a ❤️ or sniffing`, has: (p) => p.bestPerfect >= v })),
     ...[[1, 'First Fetch'], [10, 'Puppy School'], [25, 'Sit! Stay!'], [50, 'Good Dog Graduate'], [100, 'Century Sniffer'], [150, 'Dog Park Mayor'], [200, 'Top of the Tail'], [300, 'Dogdoku Master']]
       .map(([v, name]) => ({ id: 'levels' + v, kind: 'levels', v, name, ico: '🏅', need: `Beat ${v} level${v > 1 ? 's' : ''}`, has: (p) => p.wins >= v })),
     ...[[12, 'Dog Friend'], [24, 'Dog Whisperer']]
