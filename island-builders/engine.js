@@ -38,86 +38,212 @@ function shuffle(s, a) {
   return a;
 }
 
-// ── board shape: 19 hexes (pointy-top, radius 2). Same every game; only tiles move. ──
-let GEO = null;
-function geo() {
-  if (GEO) return GEO;
-  const hexes = [], verts = [], edges = [], vkey = new Map(), ekey = new Map();
-  const S3 = Math.sqrt(3);
-  for (let q = -2; q <= 2; q++) {
-    for (let r = Math.max(-2, -q - 2); r <= Math.min(2, -q + 2); r++) {
-      const x = S3 * (q + r / 2), y = 1.5 * r;
-      const h = { q, r, x, y, v: [], e: [], nb: [] };
-      for (let i = 0; i < 6; i++) {
-        const a = (Math.PI / 180) * (60 * i - 90);
-        const vx = x + Math.cos(a), vy = y + Math.sin(a);
-        const k = Math.round(vx * 100) + ',' + Math.round(vy * 100);
-        let id = vkey.get(k);
-        if (id == null) { id = verts.length; vkey.set(k, id); verts.push({ x: vx, y: vy, hexes: [], adj: [], edges: [] }); }
-        h.v.push(id); verts[id].hexes.push(hexes.length);
-      }
-      for (let i = 0; i < 6; i++) {
-        const a = h.v[i], b = h.v[(i + 1) % 6], k = Math.min(a, b) + '-' + Math.max(a, b);
-        let id = ekey.get(k);
-        if (id == null) {
-          id = edges.length; ekey.set(k, id); edges.push({ a, b, hexes: [] });
-          verts[a].adj.push(b); verts[b].adj.push(a); verts[a].edges.push(id); verts[b].edges.push(id);
-        }
-        h.e.push(id); edges[id].hexes.push(hexes.length);
-      }
-      hexes.push(h);
-    }
+// ── board shapes. A game keeps its island as a list of hexes, s.cells = [[q, r], ...] (pointy-top, axial).
+// Old saves have no cells: they get the classic island, in the same order as before.
+const ART = {
+  classic: ['  x x x', ' x x x x', 'x x x x x', ' x x x x', '  x x x'],
+  lagoon: ['  x x x', ' x x x x', 'x x ~ x x', ' x x x x', '  x x x'],
+  big: ['   x x x', '  x x x x', ' x x x x x', 'x x x x x x', ' x x x x x', '  x x x x', '   x x x'],
+  twin: [' x x     x x', 'x x x   x x x', ' x x x   x x x', 'x x x   x x x', ' x x     x x'],
+  long: ['x x x x x x x', ' x x x x x x x', 'x x x x x x x'],
+  many: [' x x x     x x', 'x x x x   x x x', '', '   x x   x x x x', '  x x x   x x x'],
+};
+const MAPS = {
+  classic: { emoji: '🏝️', name: 'Classic', text: 'One round island.' },
+  lagoon: { emoji: '🌊', name: 'Lagoon', text: 'A lake in the middle.' },
+  big: { emoji: '🗻', name: 'Big', text: 'A huge island with lots of room.' },
+  long: { emoji: '🐊', name: 'Long', text: 'A long, thin island.' },
+  twin: { emoji: '👯', name: 'Twins', text: 'Two islands. Roads can’t cross the sea!' },
+  many: { emoji: '🐚', name: 'Many', text: 'Lots of little islands.' },
+  random: { emoji: '🎲', name: 'Random', text: 'A brand-new shape every game.' },
+  shuffle: { emoji: '🔀', name: 'Shuffle', text: 'Any of these, picked by surprise.' },
+};
+const MAP_KEYS = Object.keys(MAPS);
+function classicCells() {
+  const c = [];
+  for (let q = -2; q <= 2; q++) for (let r = Math.max(-2, -q - 2); r <= Math.min(2, -q + 2); r++) c.push([q, r]);
+  return c;
+}
+function artCells(rows) {
+  const c = [];
+  rows.forEach((row, r) => { for (let k = 0; k < row.length; k++) if (row[k] === 'x') c.push([(k - r) / 2, r]); });
+  return c;
+}
+const NB = [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]];
+// grow a blob of land from the middle, then maybe dig a lake or cut it in two
+function randomCells(s) {
+  const size = 18 + Math.floor(rand(s) * 7), land = new Map([['0,0', [0, 0]]]);
+  const k = (q, r) => q + ',' + r;
+  const around = (q, r) => NB.filter(([a, b]) => land.has(k(q + a, r + b))).length;
+  while (land.size < size) {
+    const front = new Map();
+    for (const [q, r] of land.values()) for (const [a, b] of NB) if (!land.has(k(q + a, r + b))) front.set(k(q + a, r + b), [q + a, r + b]);
+    const opts = [...front.values()], w = opts.map(([q, r]) => around(q, r) ** 2.2), tot = w.reduce((t, x) => t + x, 0);
+    let x = rand(s) * tot, i = 0;
+    while (x > w[i] && i < opts.length - 1) x -= w[i++];
+    land.set(k(...opts[i]), opts[i]);
   }
+  if (rand(s) < 0.45) {
+    const inner = [...land.values()].filter(([q, r]) => around(q, r) === 6 && (q || r));
+    if (inner.length) land.delete(k(...inner[Math.floor(rand(s) * inner.length)]));
+  }
+  return [...land.values()];
+}
+const GEOS = new Map();
+function geo(s) {
+  const cells = (s && s.cells) || null, key = cells ? cells.map((c) => c.join(',')).join(';') : 'classic';
+  if (GEOS.has(key)) return GEOS.get(key);
+  const list = cells || classicCells();
+  const S3 = Math.sqrt(3), pos = list.map(([q, r]) => [S3 * (q + r / 2), 1.5 * r]);
+  const xs = pos.map((p) => p[0]), ys = pos.map((p) => p[1]);
+  const cx = (Math.min(...xs) + Math.max(...xs)) / 2, cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+  const hexes = [], verts = [], edges = [], vkey = new Map(), ekey = new Map();
+  list.forEach(([q, r], n) => {
+    const x = pos[n][0] - cx, y = pos[n][1] - cy;
+    const h = { q, r, x, y, v: [], e: [], nb: [] };
+    for (let i = 0; i < 6; i++) {
+      const a = (Math.PI / 180) * (60 * i - 90);
+      const vx = x + Math.cos(a), vy = y + Math.sin(a);
+      const k = Math.round(vx * 100) + ',' + Math.round(vy * 100);
+      let id = vkey.get(k);
+      if (id == null) { id = verts.length; vkey.set(k, id); verts.push({ x: vx, y: vy, hexes: [], adj: [], edges: [] }); }
+      h.v.push(id); verts[id].hexes.push(hexes.length);
+    }
+    for (let i = 0; i < 6; i++) {
+      const a = h.v[i], b = h.v[(i + 1) % 6], k = Math.min(a, b) + '-' + Math.max(a, b);
+      let id = ekey.get(k);
+      if (id == null) {
+        id = edges.length; ekey.set(k, id); edges.push({ a, b, hexes: [] });
+        verts[a].adj.push(b); verts[b].adj.push(a); verts[a].edges.push(id); verts[b].edges.push(id);
+      }
+      h.e.push(id); edges[id].hexes.push(hexes.length);
+    }
+    hexes.push(h);
+  });
   for (const e of edges) if (e.hexes.length === 2) { hexes[e.hexes[0]].nb.push(e.hexes[1]); hexes[e.hexes[1]].nb.push(e.hexes[0]); }
-  // coast edges in order around the island, for placing harbors
-  const coast = edges.map((e, i) => i).filter((i) => edges[i].hexes.length === 1);
+  // coast edges in order around the middle, for placing harbors
+  // (not round a lake: a sea hex with land all around it)
+  const at = new Set(hexes.map((h) => Math.round(h.x * 10) + ',' + Math.round(h.y * 10)));
+  const isLand = (x, y) => at.has(Math.round(x * 10) + ',' + Math.round(y * 10));
+  const lake = (i) => {
+    const e = edges[i], h = hexes[e.hexes[0]], wx = verts[e.a].x + verts[e.b].x - h.x, wy = verts[e.a].y + verts[e.b].y - h.y;
+    return [0, 1, 2, 3, 4, 5].every((k) => isLand(wx + S3 * Math.cos((Math.PI / 3) * k), wy + S3 * Math.sin((Math.PI / 3) * k)));
+  };
+  const coast = edges.map((e, i) => i).filter((i) => edges[i].hexes.length === 1 && !lake(i));
   const ang = (i) => { const e = edges[i]; return Math.atan2((verts[e.a].y + verts[e.b].y) / 2, (verts[e.a].x + verts[e.b].x) / 2); };
   coast.sort((a, b) => ang(a) - ang(b));
-  GEO = { hexes, verts, edges, coast };
-  return GEO;
+  const box = { x0: Math.min(...hexes.map((h) => h.x)) - 1, x1: Math.max(...hexes.map((h) => h.x)) + 1, y0: Math.min(...hexes.map((h) => h.y)) - 1, y1: Math.max(...hexes.map((h) => h.y)) + 1 };
+  const G = { hexes, verts, edges, coast, box };
+  if (GEOS.size > 30) GEOS.clear();
+  GEOS.set(key, G);
+  return G;
+}
+// the hexes of a fixed island (for pictures), or null for random ones
+function mapCells(map) { return map === 'classic' ? classicCells() : ART[map] ? artCells(ART[map]) : null; }
+// pick the island for a new game
+function makeCells(s, map) {
+  if (map === 'shuffle') map = MAP_KEYS.filter((m) => m !== 'shuffle')[Math.floor(rand(s) * (MAP_KEYS.length - 1))];
+  s.map = map;
+  if (map === 'random') return randomCells(s);
+  if (map === 'classic') return classicCells();
+  return artCells(ART[map]);
+}
+// how many of each land for n hexes (19 hexes = 4 forest, 3 clay, 4 farm, 4 meadow, 3 mountain, 1 desert)
+function landKinds(n) {
+  const deserts = n >= 26 ? 2 : 1, L = n - deserts, base = { wood: 4, brick: 3, wheat: 4, wool: 4, stone: 3 };
+  const c = {}; let used = 0;
+  for (const r of RES) { c[r] = Math.floor((L * base[r]) / 18); used += c[r]; }
+  // the rest go to the biggest leftovers (clay and mountain first on a tie)
+  const order = ['brick', 'stone', 'wheat', 'wood', 'wool'].sort((a, b) => ((L * base[b]) % 18) - ((L * base[a]) % 18));
+  for (let i = 0; used < L; i++, used++) c[order[i % 5]]++;
+  return [...RES.flatMap((r) => rep(r, c[r])), ...rep('desert', deserts)];
+}
+// number tokens for L land hexes
+function numberPool(L) {
+  const base = [2, 3, 3, 4, 4, 5, 5, 6, 6, 8, 8, 9, 9, 10, 10, 11, 11, 12];
+  const out = [];
+  while (out.length + 18 <= L) out.push(...base);
+  const extra = [5, 9, 4, 10, 6, 8, 3, 11, 2, 12, 5, 9, 4, 10, 6, 8, 3, 11];
+  out.push(...extra.slice(0, L - out.length));
+  return out;
+}
+// harbors spread out along the coast, about 3 for every 10 coast edges
+function placeHarbors(s, G) {
+  const want = Math.max(4, Math.min(Math.round((G.coast.length * 9) / 30), Math.round((G.hexes.length * 9) / 19)));
+  const spots = [], near = new Set();
+  const mark = (v) => { near.add(v); for (const w of G.verts[v].adj) near.add(w); };
+  for (const gap of [true, false]) {
+    for (const i of shuffle(s, G.coast.slice())) {
+      if (spots.length >= want) break;
+      const e = G.edges[i];
+      if (spots.includes(i) || (gap ? near.has(e.a) || near.has(e.b) : spots.some((j) => [G.edges[j].a, G.edges[j].b].some((v) => v === e.a || v === e.b)))) continue;
+      spots.push(i); mark(e.a); mark(e.b);
+    }
+  }
+  const types = [];
+  while (types.length < spots.length) types.push(...shuffle(s, ['any', 'any', 'any', 'any', ...RES]));
+  spots.sort((a, b) => a - b).forEach((edge, i) => s.harbors.push({ edge, type: types[i] }));
 }
 const pips = (n) => (n ? 6 - Math.abs(7 - n) : 0);
 
 // ── a new game ──
-// opts: { players: [{ name, kind: 'human'|'bot', level: 'easy'|'smart', color? }], target, friendly, seed }
+// opts: { players: [{ name, kind: 'human'|'bot', level: 'easy'|'smart', color? }], target, friendly, map, wild, seed }
 function newGame(opts) {
-  const G = geo();
   const s = {
     v: 1, rng: (opts.seed >>> 0) || ((Math.random() * 2 ** 32) >>> 0),
     target: opts.target || 10, friendly: opts.friendly !== false,
+    mapPick: MAPS[opts.map] ? opts.map : 'classic', map: 'classic', wild: !!opts.wild, cells: null,
     players: opts.players.map((p, i) => ({
       ...p, // extra fields from the screen (account id, online seat info) ride along
       name: p.name || 'Player ' + (i + 1), kind: p.kind || 'human', level: p.level || 'smart', color: p.color || COLORS[i],
       hand: zero(), cards: [], rangers: 0, left: { ...PIECES }, st: { bought: 0, trades: 0 },
     })),
     tiles: [], harbors: [], robber: 0, houses: {}, roads: {},
-    bank: { wood: 19, brick: 19, wheat: 19, wool: 19, stone: 19 },
+    bank: null,
     deck: [], phase: 'setupHouse', setup: { order: [], i: 0, last: null },
     turn: 0, round: 0, dice: null, rolled: false, playedCard: false, freeRoads: 0,
     discard: {}, after: null, longest: null, army: null, winner: null, log: [], gains: null,
   };
-  // tiles and numbers; 6s and 8s never touch
-  const kinds = shuffle(s, [...rep('wood', 4), ...rep('brick', 3), ...rep('wheat', 4), ...rep('wool', 4), ...rep('stone', 3), 'desert']);
-  const nums0 = [2, 3, 3, 4, 4, 5, 5, 6, 6, 8, 8, 9, 9, 10, 10, 11, 11, 12];
-  for (let tries = 0; tries < 500; tries++) {
-    const nums = shuffle(s, nums0.slice());
-    let k = 0;
-    s.tiles = kinds.map((res) => ({ res, num: res === 'desert' ? 0 : nums[k++] }));
-    const hot = (i) => s.tiles[i].num === 6 || s.tiles[i].num === 8;
-    if (!G.hexes.some((h, i) => hot(i) && h.nb.some(hot))) break;
+  s.cells = makeCells(s, s.mapPick);
+  const G = geo(s), nh = G.hexes.length;
+  s.bankSize = nh > 22 ? 24 : 19;
+  s.bank = { wood: s.bankSize, brick: s.bankSize, wheat: s.bankSize, wool: s.bankSize, stone: s.bankSize };
+  // lands and numbers; unless "wild", 6s and 8s never touch and deserts don't sit together
+  const kinds = landKinds(nh), pool = numberPool(kinds.filter((k) => k !== 'desert').length);
+  for (let tries = 0; tries < 400; tries++) {
+    const ks = shuffle(s, kinds.slice());
+    if (!s.wild && tries < 300 && G.hexes.some((h, i) => ks[i] === 'desert' && h.nb.some((j) => ks[j] === 'desert'))) continue;
+    const land = ks.map((k, i) => i).filter((i) => ks[i] !== 'desert');
+    const num = Array(nh).fill(0), hotN = pool.filter((x) => x === 6 || x === 8), rest = shuffle(s, pool.filter((x) => x !== 6 && x !== 8));
+    let ok = true;
+    if (s.wild) shuffle(s, pool.slice()).forEach((x, k) => (num[land[k]] = x));
+    else {
+      // red numbers first, each away from the others; then the rest
+      const free = shuffle(s, land.slice()), taken = new Set();
+      for (const x of shuffle(s, hotN)) {
+        const i = free.find((j) => !taken.has(j) && !G.hexes[j].nb.some((m) => taken.has(m)));
+        if (i == null) { ok = false; break; }
+        taken.add(i); num[i] = x;
+      }
+      if (!ok) continue;
+      land.filter((i) => !taken.has(i)).forEach((i, k) => (num[i] = rest[k]));
+    }
+    s.tiles = ks.map((res, i) => ({ res, num: num[i] }));
+    break;
+  }
+  if (!s.tiles.length) { // never seen, but just in case: any order will do
+    const nums = shuffle(s, pool.slice());
+    s.tiles = kinds.map((res) => ({ res, num: res === 'desert' ? 0 : nums.pop() }));
   }
   s.robber = s.tiles.findIndex((t) => t.res === 'desert');
-  // 9 harbors spread around the coast
-  const types = shuffle(s, ['any', 'any', 'any', 'any', ...RES]);
-  const off = Math.floor(rand(s) * 3);
-  for (let i = 0; i < 9; i++) s.harbors.push({ edge: G.coast[(off + Math.floor((i * G.coast.length) / 9)) % G.coast.length], type: types[i] });
+  placeHarbors(s, G);
   for (const [c, n] of Object.entries(CARD_COUNTS)) for (let i = 0; i < n; i++) s.deck.push(c);
   shuffle(s, s.deck);
   const n = s.players.length;
   for (let i = 0; i < n; i++) s.setup.order.push(i);
   for (let i = n - 1; i >= 0; i--) s.setup.order.push(i);
   s.turn = 0;
-  log(s, `🏝️ A new island! First to ${s.target} ⭐ wins.`);
+  log(s, `${MAPS[s.map].emoji} New island: ${MAPS[s.map].name}! First to ${s.target} ⭐ wins.`);
   return s;
 }
 function rep(x, n) { return Array(n).fill(x); }
@@ -143,17 +269,17 @@ const shownPoints = (s, p) => points(s, p, false);
 
 // ── where things can go ──
 function vertexFree(s, v) {
-  const G = geo();
+  const G = geo(s);
   return !s.houses[v] && G.verts[v].adj.every((a) => !s.houses[a]);
 }
-function touchesMyRoad(s, p, v) { return geo().verts[v].edges.some((e) => s.roads[e] === p); }
+function touchesMyRoad(s, p, v) { return geo(s).verts[v].edges.some((e) => s.roads[e] === p); }
 function canHouseAt(s, p, v) {
   if (!vertexFree(s, v)) return false;
   if (s.phase === 'setupHouse') return true;
   return touchesMyRoad(s, p, v);
 }
 function canRoadAt(s, p, e) {
-  const G = geo();
+  const G = geo(s);
   if (s.roads[e] != null) return false;
   const ed = G.edges[e];
   if (s.phase === 'setupRoad') return ed.a === s.setup.last || ed.b === s.setup.last;
@@ -165,11 +291,11 @@ function canRoadAt(s, p, e) {
   }
   return false;
 }
-function houseSpots(s, p) { return geo().verts.map((_, i) => i).filter((v) => canHouseAt(s, p, v)); }
-function roadSpots(s, p) { return geo().edges.map((_, i) => i).filter((e) => canRoadAt(s, p, e)); }
+function houseSpots(s, p) { return geo(s).verts.map((_, i) => i).filter((v) => canHouseAt(s, p, v)); }
+function roadSpots(s, p) { return geo(s).edges.map((_, i) => i).filter((e) => canRoadAt(s, p, e)); }
 function castleSpots(s, p) { return Object.keys(s.houses).map(Number).filter((v) => s.houses[v].p === p && !s.houses[v].castle); }
 function rate(s, p, r) {
-  const G = geo();
+  const G = geo(s);
   let best = 4;
   for (const h of s.harbors) {
     const e = G.edges[h.edge], mine = [e.a, e.b].some((v) => s.houses[v] && s.houses[v].p === p);
@@ -183,12 +309,12 @@ function rate(s, p, r) {
 function robberSpots(s) {
   const all = s.tiles.map((_, i) => i).filter((i) => i !== s.robber);
   if (!s.friendly) return all;
-  const ok = all.filter((i) => !geo().hexes[i].v.some((v) => s.houses[v] && s.houses[v].p !== s.turn && shownPoints(s, s.houses[v].p) <= 2));
+  const ok = all.filter((i) => !geo(s).hexes[i].v.some((v) => s.houses[v] && s.houses[v].p !== s.turn && shownPoints(s, s.houses[v].p) <= 2));
   return ok.length ? ok : all;
 }
 function victims(s, hex) {
   const out = [];
-  for (const v of geo().hexes[hex].v) {
+  for (const v of geo(s).hexes[hex].v) {
     const b = s.houses[v];
     if (b && b.p !== s.turn && !out.includes(b.p) && count(s.players[b.p].hand) > 0) {
       if (s.friendly && shownPoints(s, b.p) <= 2) continue;
@@ -200,7 +326,7 @@ function victims(s, hex) {
 
 // ── longest road ──
 function roadLength(s, p) {
-  const G = geo();
+  const G = geo(s);
   let best = 0;
   const used = new Set();
   const blocked = (v) => s.houses[v] && s.houses[v].p !== p;
@@ -251,7 +377,7 @@ function checkWin(s) {
 
 // ── rolling ──
 function produce(s, n) {
-  const G = geo(), want = s.players.map(() => zero());
+  const G = geo(s), want = s.players.map(() => zero());
   s.tiles.forEach((t, i) => {
     if (t.num !== n || i === s.robber) return;
     for (const v of G.hexes[i].v) { const b = s.houses[v]; if (b) want[b.p][t.res] += b.castle ? 2 : 1; }
@@ -281,7 +407,7 @@ function afterSeven(s) {
 // road {e}, house {v}, castle {v}, buyCard, play {card, res?, res2?}, bank {give, get},
 // trade {to, give, get}, skipRoads, end
 function apply(s, a) {
-  const p = s.turn, pl = s.players[p], G = geo();
+  const p = s.turn, pl = s.players[p], G = geo(s);
   const err = (m) => ({ ok: false, err: m });
   s.gains = null;
   switch (a.type) {
@@ -487,7 +613,7 @@ function waitingFor(s) {
 
 // ════════════════════ computer players ════════════════════
 function vertexScore(s, p, v, noise) {
-  const G = geo();
+  const G = geo(s);
   let sc = 0;
   const kinds = new Set();
   for (const h of G.verts[v].hexes) {
@@ -521,7 +647,7 @@ const noiseOf = (s, p) => (s.players[p].level === 'easy' ? 7 : 0.3);
 
 // nearest good spot I could reach with new roads, and the first road toward it
 function roadPlan(s, p) {
-  const G = geo();
+  const G = geo(s);
   const net = new Set();
   for (const [e, o] of Object.entries(s.roads)) if (o === p) { net.add(G.edges[e].a); net.add(G.edges[e].b); }
   for (const [v, b] of Object.entries(s.houses)) if (b.p === p) net.add(Number(v));
@@ -604,7 +730,7 @@ function botDiscard(s, p) {
   return out;
 }
 function botRobber(s) {
-  const p = s.turn, G = geo(), lead = s.players.map((_, i) => shownPoints(s, i));
+  const p = s.turn, G = geo(s), lead = s.players.map((_, i) => shownPoints(s, i));
   let best = null, bs = -Infinity;
   for (const i of robberSpots(s)) {
     let sc = 0;
@@ -647,7 +773,7 @@ function botMove(s) {
       return { type: 'setupHouse', v: best };
     }
     case 'setupRoad': {
-      const G = geo(), spots = roadSpots(s, p);
+      const G = geo(s), spots = roadSpots(s, p);
       let best = spots[0], bs = -Infinity;
       for (const e of spots) {
         const ed = G.edges[e], w = ed.a === s.setup.last ? ed.b : ed.a;
@@ -659,7 +785,7 @@ function botMove(s) {
     }
     case 'roll': {
       if (playable('ranger')) {
-        const onMe = geo().hexes[s.robber].v.some((v) => s.houses[v] && s.houses[v].p === p);
+        const onMe = geo(s).hexes[s.robber].v.some((v) => s.houses[v] && s.houses[v].p === p);
         if (onMe && s.tiles[s.robber].res !== 'desert') return { type: 'play', card: 'ranger' };
       }
       return { type: 'roll' };
@@ -670,7 +796,7 @@ function botMove(s) {
     case 'main': {
       // surprise cards
       if (playable('ranger') && smart) {
-        const onMe = geo().hexes[s.robber].v.some((v) => s.houses[v] && s.houses[v].p === p);
+        const onMe = geo(s).hexes[s.robber].v.some((v) => s.houses[v] && s.houses[v].p === p);
         const armyNext = pl.rangers + 1 >= 3 && s.army !== p && (s.army == null || pl.rangers + 1 > s.players[s.army].rangers);
         if (onMe || armyNext) return { type: 'play', card: 'ranger' };
       }
@@ -691,7 +817,7 @@ function botMove(s) {
       if (pl.left.castle > 0 && has(pl.hand, COST.castle)) {
         const cs = castleSpots(s, p);
         if (cs.length) {
-          const G = geo();
+          const G = geo(s);
           cs.sort((a, b) => G.verts[b].hexes.reduce((t, h) => t + pips(s.tiles[h].num), 0) - G.verts[a].hexes.reduce((t, h) => t + pips(s.tiles[h].num), 0));
           return { type: 'castle', v: cs[0] };
         }
@@ -734,7 +860,7 @@ function botMove(s) {
 }
 
 const api = {
-  RES, RES_EMOJI, RES_NAME, LAND, COST, CARDS, CARD_COUNTS, PIECES, COLORS,
+  RES, RES_EMOJI, RES_NAME, LAND, COST, CARDS, CARD_COUNTS, PIECES, COLORS, MAPS, MAP_KEYS, mapCells,
   geo, pips, newGame, apply, points, shownPoints, count, has, need, zero, fmt,
   houseSpots, roadSpots, castleSpots, robberSpots, victims, rate, roadLength, waitingFor,
   botMove, botDiscard, botAccepts, goal, rand,
