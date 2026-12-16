@@ -53,6 +53,10 @@ assert.deepStrictEqual([p.level, p.wins, p.streak, p.perfectStreak, p.bestPerfec
 p = D.applyResult(p, { level: 3, won: false, livesLost: 3 });
 assert.deepStrictEqual([p.level, p.plays, p.losses, p.streak, p.bestStreak], [3, 3, 1, 0, 2]);
 assert.deepStrictEqual(p.dogs, { beagle: 2, pug: 1 });
+// a sniff spoils a perfect (but not the win streak)
+{ let q = D.applyResult(D.newProgress(), { level: 1, won: true, livesLost: 0, hints: 0 });
+  q = D.applyResult(q, { level: 2, won: true, livesLost: 0, hints: 1 });
+  assert.deepStrictEqual([q.perfects, q.perfectStreak, q.bestPerfect, q.streak], [1, 0, 1, 2]); }
 for (let L = 3; L < 13; L++) p = D.applyResult(p, { level: L, won: true, livesLost: 0 });
 assert.deepStrictEqual(D.earnedBadges(p).map((b) => b.id).sort(), ['levels1', 'levels10', 'perfect1', 'perfect10', 'perfect3', 'perfect5', 'streak10', 'streak3', 'streak5'].sort());
 console.log('all Dogdoku engine tests passed');
