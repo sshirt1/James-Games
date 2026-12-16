@@ -157,6 +157,9 @@ const GAMES = [
     extras: [['castles', '🏰 Castles built'], ['longest', '🛤️ Longest Roads'], ['bestRoad', '📏 Longest road ever']] },
   { key: 'twotruths',  fn: 'two_truths_leaderboard',  name: 'Two Truths',  emoji: '🤥', color: '#e8590c',
     extras: [['fooled', '🤥 People fooled'], ['right', '🕵️ Lies found']] },
+  // Bingo: a "game" can have many rounds; wins are rounds won (1st place).
+  { key: 'bingo',      fn: 'bingo_leaderboard',      name: 'Bingo',       emoji: '🎱', color: '#6741d9',
+    extras: [['bingos', '🎉 Bingos (any place)'], ['blackouts', '⬛ Blackouts']] },
 ];
 const MIN_FOR_PCT = 5; // games needed before a win % can earn the "best win rate" trophy
 
