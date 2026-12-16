@@ -932,13 +932,10 @@ function cardHTML(cells, k, mode) {
     if (ref === E.FREE) return `<div class="cell free marked"><span class="ce">⭐</span><span class="ct">FREE</span></div>`;
     const it = E.item(th, ref), isMarked = marked.has(ref);
     const cls = ['cell', isMarked ? 'marked' : '', ref === lastRef && mode === 'auto' ? 'fresh' : '', (st.away === 0 || won) && st.mask & (1 << i) ? 'win' : '', showNeed && st.mask & (1 << i) && !isMarked ? 'need' : ''].join(' ');
-    const len = Math.max(...it.t.split(' ').map((w) => w.length)) + (it.t.length > 16 ? 3 : 0);
-    const inner = th.numbers ? `<span class="cn">${esc(it.t)}</span>`
-      : th.emojiOnly ? `<span class="ce big">${it.e}</span>`
-      : `${it.e ? `<span class="ce">${it.e}</span>` : ''}<span class="ct ${len > 9 ? 'xs' : len > 6 ? 's' : ''}">${esc(it.t)}</span>${it.s && !th.facts ? `<span class="cs">${esc(it.s)}</span>` : ''}`;
+    const inner = cellInner(th, it);
     return mode === 'tap' ? `<button class="${cls}" data-a="mark" data-v="${k}:${i}">${inner}</button>` : `<div class="${cls}">${inner}</div>`;
   };
-  const head = th.cols.map((c) => `<div class="ch" style="--c:${c.color}">${th.numbers ? esc(c.name) : `<span>${esc(c.emoji)}</span><small>${esc(c.name)}</small>`}</div>`).join('');
+  const head = th.cols.map((c) => `<div class="ch" style="--c:${c.color}">${th.numbers ? esc(c.name) : `<span>${esc(c.emoji)}</span><small class="${headClass(c.name)}">${esc(c.name)}</small>`}</div>`).join('');
   const foot = won ? `${medal(myWin().pl)} BINGO!` : secret ? '❓ Secret pattern' : st.away === 0 ? '🎉 BINGO! Tap the button!' : st.away === 1 ? '🔥 1 away!' : `${st.away} to go`;
   return `<div class="card ${long ? 'long' : ''} ${won ? 'won' : secret ? '' : st.away === 0 ? 'hasbingo' : st.away === 1 ? 'near' : ''}">
     <div class="chead">${head}</div><div class="cgrid">${cells.map(cellHTML).join('')}</div>
@@ -1211,15 +1208,37 @@ function useBoard(id) {
 let sampleSeed = 'sample';
 function sampleCardHTML(th) {
   const pool = E.makePool(th, sampleSeed, 15), cells = E.makeCard(pool, sampleSeed, 'preview', true);
-  const head = th.cols.map((c) => `<div class="ch" style="--c:${c.color}"><span>${esc(c.emoji)}</span><small>${esc(c.name)}</small></div>`).join('');
+  const head = th.cols.map((c) => `<div class="ch" style="--c:${c.color}"><span>${esc(c.emoji)}</span><small class="${headClass(c.name)}">${esc(c.name)}</small></div>`).join('');
   return `<div class="card sample"><div class="chead">${head}</div><div class="cgrid">${cells.map((ref) => (ref === E.FREE ? '<div class="cell free"><span class="ce">⭐</span><span class="ct">FREE</span></div>' : `<div class="cell">${cellInner(th, E.item(th, ref))}</div>`)).join('')}</div></div>`;
 }
+// Column names: smaller when a word or the name is long.
+const headClass = (t) => { const w = Math.max(...t.split(/\s+/).map((x) => x.length)); return w > 11 || t.length > 22 ? 'xs' : w > 8 || t.length > 14 ? 's' : ''; };
+// A text size for a square: longer words and longer items get smaller text (fitCells() shrinks any that still spill over).
+function sizeClass(t) {
+  const word = Math.max(...t.split(/\s+/).map((w) => w.length)), len = word + (t.length > 16 ? 3 : 0);
+  return t.length > 28 || word > 13 ? 'xxs' : len > 9 ? 'xs' : len > 6 ? 's' : '';
+}
 function cellInner(th, it) {
-  const len = Math.max(...it.t.split(' ').map((w) => w.length)) + (it.t.length > 16 ? 3 : 0);
   if (th.numbers) return `<span class="cn">${esc(it.t)}</span>`;
   if (th.emojiOnly) return `<span class="ce big">${it.e}</span>`;
-  return `${it.e ? `<span class="ce">${it.e}</span>` : ''}<span class="ct ${len > 9 ? 'xs' : len > 6 ? 's' : ''}">${esc(it.t)}</span>${it.s && !th.facts ? `<span class="cs">${esc(it.s)}</span>` : ''}`;
+  const sz = sizeClass(it.t);
+  return `${it.e ? `<span class="ce${sz === 'xxs' ? ' sm' : ''}">${it.e}</span>` : ''}<span class="ct ${sz}">${esc(it.t)}</span>${it.s && !th.facts ? `<span class="cs">${esc(it.s)}</span>` : ''}`;
 }
+// Shrink the text in any square where it doesn't fit, so long items are never cut off.
+function fitCells() {
+  for (const el of document.querySelectorAll('.cell .ct')) {
+    const cell = el.parentElement;
+    if (!cell.clientHeight) continue;
+    let size = parseFloat(getComputedStyle(el).fontSize), n = 0;
+    while ((cell.scrollHeight > cell.clientHeight + 1 || el.scrollWidth > cell.clientWidth + 1) && size > 6 && n++ < 16) {
+      size -= 0.75; el.style.fontSize = `${size}px`;
+    }
+  }
+}
+let fitQueued = false;
+const queueFit = () => { if (!fitQueued) { fitQueued = true; requestAnimationFrame(() => { fitQueued = false; fitCells(); }); } };
+new MutationObserver((list) => { if (list.some((m) => m.addedNodes.length)) queueFit(); }).observe(document.body, { childList: true, subtree: true });
+addEventListener('resize', () => { document.querySelectorAll('.cell .ct[style]').forEach((el) => el.removeAttribute('style')); queueFit(); });
 // What a board has: its columns, how many items each, and anything to know.
 function boardSummaryHTML(th, notes = []) {
   const short = th.cols.filter((c) => c.items.length < 15);
