@@ -37,7 +37,7 @@ export const themeById = (id) => THEMES.find((t) => t.id === id) || null;
 // Returns { theme, notes } or { error }. `notes` says what was changed (repeats, shortened text…).
 // An item can start with an emoji ("🍕 Pizza"): the emoji is shown above the text on the card.
 const EMOJI_LEAD = /^((?:\p{Extended_Pictographic}|\p{Regional_Indicator}{2})(?:\uFE0F|\u20E3|\p{Emoji_Modifier}|\u200D\p{Extended_Pictographic})*)\s*/u;
-export const MAX_ITEMS = 60, MAX_TEXT = 40, MAX_HEAD = 20;
+export const MAX_ITEMS = 60, MAX_TEXT = 60, MAX_HEAD = 30;
 export function splitEmoji(text) {
   const t = String(text ?? '').trim(), m = t.match(EMOJI_LEAD);
   return m && m[0].length < t.length ? { emoji: m[1], text: t.slice(m[0].length).trim() } : { emoji: '', text: t };
