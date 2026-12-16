@@ -7,7 +7,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#5f3dc4">
 <title>Bingo</title>
-<meta name="claude:search" content="Bingo is an online bingo game for families, classrooms and work parties, on iPad, phone or computer, each person on their own device with a room code. Rooms run over Supabase Realtime, so one room holds up to 190 players on Supabase's free plan (more with ?max= on a paid plan); the host's device runs the game and draws the calls, which every device reads aloud. Themes: classic numbers 1-75 (B-I-N-G-O), sports teams (MLB, NFL, NHL, NBA and WNBA columns, 15 or all teams per league), animals, food, space and science, around the world, things that go, holidays, emoji pictures for non-readers, math facts (the caller reads a problem, the card shows the answer), sight words, office life for work games, and make-your-own themes with 5 categories of at least 5 items each (15 or more is best). Win patterns: line, two lines, four corners, big X, plus, picture frame, postage stamp, letter T, letter L, blackout and a mystery pattern revealed when someone wins. Host options: 1 winner, 3 winners or keep going per round (players who complete it on the same call share a place); players call BINGO or wins are found automatically; tap squares or auto-mark (or each player picks); call by hand or automatically every 5 to 20 seconds; free middle square; 0 to 6 cards for each player (set for everyone or per person). A false BINGO sits out 3 calls. The host's 👀 panel checks every card and shows who has bingo but hasn't called it (with a hint button and award button) and who is one away. A backup host (⭐) has a full copy of the game and takes over automatically if the host's device drops during a round; the host can also hand hosting to anyone (👑). Big screen mode shows the calls and the board on a TV or shared screen. A winners report (CSV for Excel, or print/PDF with each winning card and the calls in order) is saved on the host's device after every round. Optional mic and camera for rooms of up to 12. Fun or clean (work) look. Family accounts (name and PIN, shared with Pinochle) keep stats, medals and cartoon avatars.">
+<meta name="claude:search" content="Bingo is an online bingo game for families, classrooms and work parties, on iPad, phone or computer, each person on their own device with a room code. Rooms run over Supabase Realtime, so one room holds up to 190 players on Supabase's free plan (more with ?max= on a paid plan); the host's device runs the game and draws the calls, which every device reads aloud. Themes: classic numbers 1-75 (B-I-N-G-O), sports teams (MLB, NFL, NHL, NBA and WNBA columns, 15 or all teams per league), animals, food, space and science, around the world, things that go, holidays, emoji pictures for non-readers, math facts (the caller reads a problem, the card shows the answer), sight words, office life for work games, and make-your-own themes with 5 categories of at least 5 items each (15 or more is best), typed in or uploaded from an Excel (.xlsx) or CSV file (row 1 has the 5 column names, each column's items underneath, each sheet becomes its own board, with a downloadable template), with a check screen showing item counts and a sample card before the game starts. Win patterns: line, two lines, four corners, big X, plus, picture frame, postage stamp, letter T, letter L, blackout and a mystery pattern revealed when someone wins. Host options: 1 winner, 3 winners or keep going per round (players who complete it on the same call share a place); players call BINGO or wins are found automatically; tap squares or auto-mark (or each player picks); call by hand or automatically every 5 to 20 seconds; free middle square; 0 to 6 cards for each player (set for everyone or per person). A false BINGO sits out 3 calls. The host's 👀 panel checks every card and shows who has bingo but hasn't called it (with a hint button and award button) and who is one away. A backup host (⭐) has a full copy of the game and takes over automatically if the host's device drops during a round; the host can also hand hosting to anyone (👑). Big screen mode shows the calls and the board on a TV or shared screen. A winners report (CSV for Excel, or print/PDF with each winning card and the calls in order) is saved on the host's device after every round. Optional mic and camera for rooms of up to 12. Fun or clean (work) look. Family accounts (name and PIN, shared with Pinochle) keep stats, medals and cartoon avatars.">
 <link rel="icon" href="../icon-512.png">
 <link rel="apple-touch-icon" href="../icon-512.png">
 <style>
@@ -200,8 +200,24 @@ table.rep{width:100%;border-collapse:collapse;font-size:15px}
 table.rep th,table.rep td{padding:6px;border-bottom:1px solid rgba(255,255,255,.15);text-align:left;vertical-align:top}
 body.clean table.rep th,body.clean table.rep td{border-color:#e9ecef}
 .cedit{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
+.cedit .ccol{background:none;padding:0;font-size:inherit;font-weight:inherit;color:inherit}
+.drop{border:3px dashed rgba(255,255,255,.4);border-radius:16px;padding:10px 14px;margin:8px 0 12px}
+:where(body.clean) .drop{border-color:#ced4da}
+body.dropping .drop,body.dropping .box{outline:4px solid var(--go);outline-offset:-4px}
+body.dropping::after{content:"📂 Drop the file to load your board";position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.55);color:#fff;font-size:32px;font-weight:900;z-index:999;pointer-events:none}
+.imp{border-radius:16px;padding:10px 14px;margin:10px 0;background:rgba(255,255,255,.08)}
+.imp h3{margin:0 0 6px}
+.imp.ok{border:3px solid var(--go)}
+.imp.bad{border:3px solid #ff6b6b;background:rgba(255,107,107,.12)}
+:where(body.clean) .imp{background:#f8f9fa}
+.chip.warnchip{outline:2px solid #ff922b}
+.notes{margin:6px 0;padding-left:22px;font-size:14px}
+.sampwrap{max-width:420px;margin:10px auto}
+.card.sample{box-shadow:none}
 .ccol textarea{width:100%;border-radius:10px;border:0;padding:8px;font-size:16px;resize:vertical}
-.ccol .emo{max-width:58px;text-align:center}
+.ccol .prow{gap:4px}
+.ccol .emo{flex:0 0 46px;padding:0 4px;text-align:center}
+.ccol .prow input{padding:0 8px;font-size:17px}
 #toast{position:fixed;left:50%;bottom:110px;transform:translateX(-50%) translateY(20px);background:#212529;color:#fff;border-radius:14px;padding:12px 18px;font-weight:800;opacity:0;pointer-events:none;transition:.25s;z-index:30;max-width:90vw;text-align:center}
 #toast.show{opacity:1;transform:translateX(-50%)}
 #confetti{position:fixed;inset:0;pointer-events:none;z-index:25;overflow:hidden}
