@@ -26,9 +26,14 @@ function loadJSON(k) { try { return JSON.parse(localStorage.getItem(k)); } catch
 function setupOpts() {
   const o = loadJSON(SETUP_KEY);
   if (o && Array.isArray(o.seats) && o.seats.length === 4) return o;
-  return { n: 4, target: 10, friendly: true, turnTime: TURN_DEFAULT, seats: [
+  return { n: 4, target: 10, friendly: true, map: 'classic', wild: false, turnTime: TURN_DEFAULT, seats: [
     { name: 'You', kind: 'human', level: 'smart' }, { name: BOT_NAMES[0], kind: 'bot', level: 'easy' },
     { name: BOT_NAMES[1], kind: 'bot', level: 'easy' }, { name: BOT_NAMES[2], kind: 'bot', level: 'easy' }] };
+}
+// the choices that make a game: points to win, friendly raccoon, which island, wild numbers
+function gameOpts(o) {
+  return { target: [8, 10, 12].includes(o.target) ? o.target : 10, friendly: o.friendly !== false,
+    map: IB.MAPS[o.map] ? o.map : 'classic', wild: !!o.wild };
 }
 const OPTS = setupOpts();
 const saveOpts = () => { try { localStorage.setItem(SETUP_KEY, JSON.stringify(OPTS)); } catch (e) { /* */ } };
@@ -51,7 +56,7 @@ const T = { give: zero(), get: zero(), bg: null, card: null, picks: [], discard:
 
 // Online state. mode: 'offline', 'host' or 'client'.
 const NET = { mode: 'offline', seat: 0, code: '', peer: null, net: null, lobby: null, msg: '', busy: false, lost: false,
-  opts: { target: OPTS.target, friendly: OPTS.friendly }, turnTime: okTurnTime(OPTS.turnTime) ? OPTS.turnTime : TURN_DEFAULT };
+  opts: gameOpts(OPTS), turnTime: okTurnTime(OPTS.turnTime) ? OPTS.turnTime : TURN_DEFAULT };
 const online = () => NET.mode !== 'offline';
 const myName = () => (account.user?.name || form.name || '').trim().slice(0, 14);
 
@@ -193,7 +198,7 @@ function botStep() {
   const fb = S.phase === 'main' ? { type: 'end' } : S.phase === 'roll' ? { type: 'roll' } : S.phase === 'roads' ? { type: 'skipRoads' } : null;
   if (fb) applyAction(null, fb);
 }
-const cleanHand = (h) => { const o = zero(); for (const r of RES) o[r] = Math.max(0, Math.min(19, Math.floor(+(h && h[r]) || 0))); return o; };
+const cleanHand = (h) => { const o = zero(); for (const r of RES) o[r] = Math.max(0, Math.min(30, Math.floor(+(h && h[r]) || 0))); return o; };
 
 // Apply one move. seat = the online seat that sent it, or null for this device (offline, or the host's computers).
 // Returns an error message, or null when it worked.
@@ -367,7 +372,7 @@ function startOnline() {
   if (L.length < 2) { toast('Wait for someone to join, or add a computer.'); return; }
   const players = L.map((x, i) => ({ name: x.name, kind: x.bot ? 'bot' : 'human', level: x.level, color: IB.COLORS[i],
     userId: x.bot ? null : x.userId, token: x.token, peerId: x.peerId, host: x.host, away: false, cam: x.cam, mic: x.mic }));
-  S = IB.newGame({ players, target: NET.opts.target, friendly: NET.opts.friendly });
+  S = IB.newGame({ players, ...gameOpts(NET.opts) });
   Object.assign(S, { id: newId(), startedAt: Date.now(), seq: 0, ev: null, offer: null, turnTime: NET.turnTime });
   S.online = { code: NET.code, hostSeat: L.findIndex((x) => x.host) };
   NET.seat = S.online.hostSeat; NET.lobby = null;
@@ -382,7 +387,7 @@ function backToLobby() {
     if (i >= 0) NET.net.conns.set(c, i); else NET.net.conns.delete(c);
   }
   NET.seat = NET.lobby.findIndex((x) => x.host);
-  NET.opts = { target: S.target, friendly: S.friendly };
+  NET.opts = gameOpts({ ...S, map: S.mapPick });
   NET.turnTime = S.turnTime ?? NET.turnTime;
   S = null; ui = null; localStorage.removeItem(ONLINE_KEY);
   pump();
@@ -709,13 +714,14 @@ function statsHTML() {
 
 /* ════════════ the board (SVG) ════════════ */
 function boardSVG() {
-  const G = IB.geo(), sv = $('board');
+  const G = IB.geo(S), sv = $('board'), B = G.box;
+  const bx = B.x0 * U - 80, by = B.y0 * U - 80, bw = (B.x1 - B.x0) * U + 160, bh = (B.y1 - B.y0) * U + 160;
   const V = (i) => [G.verts[i].x * U, G.verts[i].y * U];
   const p = S.turn, tapping = canAct() && !modalShown;
   let h = '';
   h += `<defs><radialGradient id="sea" cx="50%" cy="50%" r="60%"><stop offset="0" stop-color="#4dabf7"/><stop offset="1" stop-color="#1864ab"/></radialGradient></defs>`;
-  h += `<rect x="-560" y="-520" width="1120" height="1040" rx="60" fill="url(#sea)"/>`;
-  for (let k = 0; k < 7; k++) h += `<text x="${-470 + ((k * 157) % 900)}" y="${-440 + ((k * 263) % 880)}" font-size="30" class="emo" opacity=".35">〰️</text>`;
+  h += `<rect x="${bx - 30}" y="${by - 30}" width="${bw + 60}" height="${bh + 60}" rx="60" fill="url(#sea)"/>`;
+  for (let k = 0; k < 7; k++) h += `<text x="${bx + 60 + ((k * 157) % (bw - 120))}" y="${by + 50 + ((k * 263) % (bh - 100))}" font-size="30" class="emo" opacity=".35">〰️</text>`;
   const poly = (hx, sc) => { const pts = []; for (let i = 0; i < 6; i++) { const a = (Math.PI / 180) * (60 * i - 90); pts.push(((hx.x + Math.cos(a) * sc) * U).toFixed(1) + ',' + ((hx.y + Math.sin(a) * sc) * U).toFixed(1)); } return pts.join(' '); };
   G.hexes.forEach((hx) => { h += `<polygon class="beach" points="${poly(hx, 1.16)}"/>`; });
   for (const hb of S.harbors) {
@@ -780,7 +786,7 @@ function boardSVG() {
       h += `<g data-ok="1" style="cursor:pointer"><circle cx="${x}" cy="${y - 62}" r="34" fill="#2b8a3e" stroke="#fff" stroke-width="5"/><text x="${x}" y="${y - 60}" font-size="44" font-weight="900" fill="#fff" text-anchor="middle" dominant-baseline="central" data-ok="1">✓</text></g>`;
     }
   }
-  sv.setAttribute('viewBox', '-530 -490 1060 980');
+  sv.setAttribute('viewBox', `${bx} ${by} ${bw} ${bh}`);
   sv.setAttribute('preserveAspectRatio', 'xMidYMid meet');
   sv.innerHTML = h;
 }
@@ -1012,9 +1018,21 @@ function modalHTML(k) {
   }
   return '';
 }
+// a little picture of an island's shape, for the island chooser
+function mapPic(key) {
+  const cells = IB.mapCells(key);
+  if (!cells) return `<span class="mpEmo">${IB.MAPS[key].emoji}</span>`;
+  const G = IB.geo({ cells }), b = G.box, poly = (hx) => { const pts = []; for (let i = 0; i < 6; i++) { const a = (Math.PI / 180) * (60 * i - 90); pts.push((hx.x + Math.cos(a) * 0.96).toFixed(2) + ',' + (hx.y + Math.sin(a) * 0.96).toFixed(2)); } return pts.join(' '); };
+  return `<svg class="mp" viewBox="${b.x0} ${b.y0} ${b.x1 - b.x0} ${b.y1 - b.y0}" aria-hidden="true">${G.hexes.map((hx, i) => `<polygon points="${poly(hx)}" fill="${['#2f9e44', '#d9822b', '#f2c94c', '#8ce99a', '#868e96'][i % 5]}"/>`).join('')}</svg>`;
+}
 function optionsHTML(o, editable, a) {
-  if (!editable) return `<p class="soft" style="font-size:15px">⭐ First to ${o.target} · 🦝 Friendly raccoon ${o.friendly ? 'on' : 'off'}</p>`;
-  return `<div class="opt"><span class="ol">⭐ Points to win</span>${[8, 10, 12].map((n) => `<button class="chip${o.target === n ? ' on' : ''}" data-a="${a}" data-v="target:${n}">${n}${n === 8 ? ' (quick)' : ''}</button>`).join('')}</div>
+  const m = IB.MAPS[o.map] || IB.MAPS.classic;
+  if (!editable) return `<p class="soft" style="font-size:15px">${m.emoji} ${m.name} island${o.wild ? ' · 🎰 Wild numbers' : ''} · ⭐ First to ${o.target} · 🦝 Friendly raccoon ${o.friendly ? 'on' : 'off'}</p>`;
+  return `<div class="opt"><span class="ol">🗺️ Island</span><div class="maps">${IB.MAP_KEYS.map((k) => `<button class="mapc${o.map === k ? ' on' : ''}" data-a="${a}" data-v="map:${k}" aria-label="${IB.MAPS[k].name}">${mapPic(k)}<span>${IB.MAPS[k].name}</span></button>`).join('')}</div>
+      <span class="soft" style="font-size:15px;width:100%">${m.emoji} ${m.text}</span></div>
+    <div class="opt"><span class="ol">🔢 Numbers</span><button class="chip${o.wild ? '' : ' on'}" data-a="${a}" data-v="wild:0">Fair</button><button class="chip${o.wild ? ' on' : ''}" data-a="${a}" data-v="wild:1">🎰 Wild</button>
+      <span class="soft" style="font-size:15px">Wild: the red 6s and 8s can sit side by side.</span></div>
+    <div class="opt"><span class="ol">⭐ Points to win</span>${[8, 10, 12].map((n) => `<button class="chip${o.target === n ? ' on' : ''}" data-a="${a}" data-v="target:${n}">${n}${n === 8 ? ' (quick)' : ''}</button>`).join('')}</div>
     <div class="opt"><span class="ol">🦝 Friendly raccoon</span><button class="chip${o.friendly ? ' on' : ''}" data-a="${a}" data-v="friendly:1">On</button><button class="chip${o.friendly ? '' : ' on'}" data-a="${a}" data-v="friendly:0">Off</button>
       <span class="soft" style="font-size:15px">On: the raccoon leaves players with 2 ⭐ or less alone.</span></div>`;
 }
@@ -1118,6 +1136,7 @@ function tradeHTML() {
 function helpHTML() {
   return `<div class="help"><h2 style="text-align:center">❓ How to play</h2>
   <p>🏝️ Build on the island. Every <b>house</b> is worth 1 ⭐ and every <b>castle</b> is worth 2 ⭐. The first to <b>${S ? S.target : 10} ⭐</b> wins!</p>
+  <p>🗺️ Pick a different island for each game: Classic, Lagoon, Big, Long, Twins, Many, 🎲 a brand-new Random shape, or 🔀 Shuffle for a surprise. On islands with sea between them, roads can’t cross the water, so pick your first houses well!</p>
   <h3>1. Start</h3><p>Everyone puts down 2 houses, each with a road. Your second house gives you your first cards.</p>
   <h3>2. Roll 🎲</h3><p>Each tile has a number. When the dice show that number, every house touching the tile gets its card (castles get 2).</p>
   <p>🌲 Forest → Wood · 🧱 Clay hills → Brick · 🌾 Farm → Wheat · 🐑 Meadow → Wool · ⛰️ Mountain → Stone. 🌵 The desert gives nothing.</p>
@@ -1177,7 +1196,7 @@ async function act(a, v) {
     case 'seeIsland': overSeen = S.id; render(); return;
     case 'again': {
       const players = S.players.map((p) => ({ name: p.name, kind: p.kind, level: p.level, userId: p.userId || null }));
-      startGame(players, { target: S.target, friendly: S.friendly }); return;
+      startGame(players, gameOpts({ ...S, map: S.mapPick })); return;
     }
     // menus
     case 'help': uiBack = ui; ui = 'help'; render(); return;
@@ -1199,8 +1218,8 @@ async function act(a, v) {
       const [k, x] = v.split(':');
       const o = a === 'opt' ? OPTS : NET.opts;
       if (a === 'onlineOpt' && NET.mode !== 'host') return;
-      o[k] = k === 'friendly' ? x === '1' : +x;
-      if (a === 'opt') { saveOpts(); render(); } else { OPTS.target = NET.opts.target; OPTS.friendly = NET.opts.friendly; saveOpts(); pump(); }
+      o[k] = k === 'friendly' || k === 'wild' ? x === '1' : k === 'map' ? (IB.MAPS[x] ? x : 'classic') : +x;
+      if (a === 'opt') { saveOpts(); render(); } else { Object.assign(OPTS, gameOpts(NET.opts)); saveOpts(); pump(); }
       return;
     }
     case 'start': {
@@ -1211,7 +1230,7 @@ async function act(a, v) {
         if (s.kind === 'human' && !gave && account.user) { p.userId = account.user.id; gave = true; }
         return p;
       });
-      startGame(players, { target: OPTS.target, friendly: OPTS.friendly }); return;
+      startGame(players, gameOpts(OPTS)); return;
     }
     case 'stats': openStats(account.user?.id || null); return;
     case 'statsOf': openStats(v); return;
@@ -1258,7 +1277,7 @@ async function act(a, v) {
 function startGame(players, o) {
   clearTimeout(botTimer);
   players.forEach((p, i) => { p.color = IB.COLORS[i]; });
-  S = IB.newGame({ players, target: o.target, friendly: o.friendly });
+  S = IB.newGame({ players, ...gameOpts(o) });
   Object.assign(S, { id: newId(), startedAt: Date.now(), seq: 0, ev: null, offer: null });
   seenSeq = 0; resetLocal(); ui = null; overSeen = null;
   pump();
