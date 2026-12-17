@@ -2,7 +2,7 @@
 // but always picks up new versions when there is a connection.
 // Every game on the site shares one cache storage, so only touch caches with our own prefix.
 const PREFIX = 'james-games-';
-const CACHE = PREFIX + 'v34';
+const CACHE = PREFIX + 'v35';
 // The home page and the small games. Bigger games (like dominoes/) have their own sw.js.
 const FILES = ['./', './index.html', './manifest.json', './icon-512.png', './dominoes/thumb.jpg',
   './stats/', './stats/index.html', './stats/medals.js', './stats/usage.html', './pinochle/js/usage.js',
@@ -15,6 +15,7 @@ const FILES = ['./', './index.html', './manifest.json', './icon-512.png', './dom
   './mind-match/', './mind-match/index.html', './mind-match/engine.js', './mind-match/game.js', './mind-match/net.js', './mind-match/cards.js', './mind-match/thumb.jpg',
   './family-game/', './family-game/index.html', './family-game/engine.js', './family-game/game.js', './family-game/net.js', './family-game/questions.js', './family-game/thumb.jpg',
   './letter-lists/', './letter-lists/index.html', './letter-lists/engine.js', './letter-lists/game.js', './letter-lists/net.js', './letter-lists/words.js', './letter-lists/thumb.jpg',
+  './gem-hunt/', './gem-hunt/index.html', './gem-hunt/engine.js', './gem-hunt/game.js', './gem-hunt/net.js', './gem-hunt/prompts.js', './gem-hunt/thumb.jpg',
   './dogdoku/', './dogdoku/index.html', './dogdoku/engine.js', './dogdoku/game.js', './dogdoku/dogs.js', './dogdoku/thumb.jpg',
   './draw-guess/', './draw-guess/index.html', './draw-guess/engine.js', './draw-guess/game.js', './draw-guess/net.js', './draw-guess/pad.js', './draw-guess/words.js', './draw-guess/thumb.jpg',
   './pocket-pet/', './pocket-pet/index.html', './pocket-pet/game.js', './pocket-pet/pet.js', './pocket-pet/draw.js', './pocket-pet/rooms.js', './pocket-pet/thumb.jpg',
@@ -22,7 +23,7 @@ const FILES = ['./', './index.html', './manifest.json', './icon-512.png', './dom
   './bingo/', './bingo/index.html', './bingo/engine.js', './bingo/game.js', './bingo/net.js',
   './bingo/sheets.js', './bingo/themes.js', './bingo/thumb.jpg',
   './two-truths/', './two-truths/index.html', './two-truths/engine.js', './two-truths/game.js', './two-truths/net.js', './two-truths/thumb.jpg',
-  // shared with Pinochle: online play and family accounts (Tile Tycoon, Yaniv, Casino, Chinese Patience, Island Builders, Mind Match, Capture the Flag, Letter Lists, Two Truths, Draw & Guess, the Family Game, Bingo, Dogdoku and Pocket Pet load these)
+  // shared with Pinochle: online play and family accounts (Tile Tycoon, Yaniv, Casino, Chinese Patience, Island Builders, Mind Match, Capture the Flag, Letter Lists, Gem Hunt, Two Truths, Draw & Guess, the Family Game, Bingo, Dogdoku and Pocket Pet load these)
   './pinochle/vendor/peerjs.min.js', './pinochle/vendor/supabase.js', './pinochle/js/account.js', './pinochle/js/config.js',
   './pinochle/js/avatar.js', './pinochle/js/media.js', './pinochle/js/hosttools.js'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting())); });
