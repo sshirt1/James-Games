@@ -134,11 +134,26 @@ special (game, field, min, name, ico, need, tier, sort) as (values
   ('dogdoku', 'wins', 200, 'Top of the Tail', '🏅', 'Beat 200 levels', 4, 25),
   ('dogdoku', 'wins', 300, 'Dogdoku Master', '🏅', 'Beat 300 levels', 4, 26),
   ('dogdoku', 'breeds', 12, 'Dog Friend', '🐕', 'Meet 12 different breeds', 2, 27),
-  ('dogdoku', 'breeds', 24, 'Dog Whisperer', '🐕', 'Meet 24 different breeds', 4, 28)),
+  ('dogdoku', 'breeds', 24, 'Dog Whisperer', '🐕', 'Meet 24 different breeds', 4, 28),
+  -- Franchise Frenzy (franchise-frenzy/supabase/franchise_frenzy.sql): level reached, athletes, events
+  ('franchisefrenzy', 'level', 5, 'Rookie Owner', '🧢', 'Reach level 5 in Franchise Frenzy', 1, 1),
+  ('franchisefrenzy', 'level', 10, 'Team Builder', '🏟️', 'Reach level 10 in Franchise Frenzy', 1, 2),
+  ('franchisefrenzy', 'level', 20, 'League Boss', '🏆', 'Reach level 20 in Franchise Frenzy', 2, 3),
+  ('franchisefrenzy', 'level', 30, 'Sports Mogul', '💼', 'Reach level 30 in Franchise Frenzy', 2, 4),
+  ('franchisefrenzy', 'level', 40, 'World Champion', '🌍', 'Reach level 40 in Franchise Frenzy', 3, 5),
+  ('franchisefrenzy', 'level', 60, 'Dynasty', '🐉', 'Reach level 60 in Franchise Frenzy', 3, 6),
+  ('franchisefrenzy', 'level', 100, 'Living Legend', '👑', 'Reach level 100 in Franchise Frenzy', 4, 7),
+  ('franchisefrenzy', 'athletes', 10, 'Scout', '🔭', 'Collect 10 star athletes', 1, 8),
+  ('franchisefrenzy', 'athletes', 25, 'Talent Hunter', '🧑‍🤝‍🧑', 'Collect 25 star athletes', 2, 9),
+  ('franchisefrenzy', 'athletes', 45, 'Full Roster', '📋', 'Collect 45 star athletes', 3, 10),
+  ('franchisefrenzy', 'athletes', 50, 'Every Star', '🌟', 'Collect all 50 star athletes, event stars too', 4, 11),
+  ('franchisefrenzy', 'events', 1, 'Event Rookie', '🎉', 'Win a prize in a Franchise Frenzy event', 1, 12),
+  ('franchisefrenzy', 'events', 10, 'Event Regular', '🎪', 'Win prizes in 10 events', 2, 13),
+  ('franchisefrenzy', 'events', 30, 'Event Legend', '🎆', 'Win prizes in 30 events', 3, 14)),
 all_defs as (
   select g.game, g.fn, c.field, c.min, c.name, c.ico, format(c.need, g.title) as need, c.tier, c.sort from games g cross join common c
   union all
-  select s.game, coalesce(g.fn, 'dogdoku_leaderboard'), s.field, s.min, s.name, s.ico, s.need, s.tier, s.sort
+  select s.game, coalesce(g.fn, case s.game when 'franchisefrenzy' then 'franchise_frenzy_leaderboard' else 'dogdoku_leaderboard' end), s.field, s.min, s.name, s.ico, s.need, s.tier, s.sort
   from special s left join games g on g.game = s.game)
 insert into public.jg_medal_defs (id, game, fn, field, min, name, ico, need, tier, sort)
 select game || '.' || field || '.' || min, game, fn, field, min, name, ico, need, tier, sort from all_defs
@@ -202,7 +217,7 @@ begin
     ('tiletycoon', 'tiletycoon_game_players'), ('drawguess', 'draw_guess_game_players'),
     ('twotruths', 'two_truths_game_players'), ('islandbuilders', 'island_builders_game_players'),
     ('bingo', 'bingo_game_players'),
-    ('dogdoku', 'dogdoku_progress')) as x (game, tbl)
+    ('dogdoku', 'dogdoku_progress'), ('franchisefrenzy', 'franchise_frenzy_saves')) as x (game, tbl)
   loop
     if to_regclass('public.' || t.tbl) is null then continue; end if;
     execute format('drop trigger if exists jg_medals on public.%I', t.tbl);

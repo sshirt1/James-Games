@@ -1,9 +1,14 @@
 // Franchise Frenzy: the game rules, with no screen code, so they can be tested and tuned in Node.
 // The browser loads this as a plain script (window.FF); Node can require() it.
+//
+// A save (S) is one player's franchise: gems, star athletes, boxes, Hype, and two "boards":
+//   S.main  the season you're playing (level S.level), and
+//   S.event the live event (one is always running; each lasts 3½ days).
+// A board is { L, coins, earned, stations: [{ lv, prog, run, coach }], claimed: [] }.
 (function (root) {
   'use strict';
 
-  // ── Sports and leagues. Level i is league floor(i/5), sport i%5. ──
+  // ── Sports and leagues. Level L is sport L%5 in league floor(L/5). ──
   const SPORTS = [
     { id: 'baseball',   emoji: '⚾', name: 'Baseball',   snack: ['🌭', 'Hot Dog Cart'],  field: ['#2f8f46', '#c9965b'] },
     { id: 'soccer',     emoji: '⚽', name: 'Soccer',     snack: ['🥨', 'Pretzel Stand'], field: ['#2b9348', '#55a630'] },
@@ -16,17 +21,20 @@
     { name: 'High School League', emoji: '🏫' }, { name: 'College League', emoji: '🎓' },
     { name: 'Minor League', emoji: '🚌' }, { name: 'Pro League', emoji: '🏟️' },
     { name: 'All-Star League', emoji: '⭐' }, { name: 'World League', emoji: '🌍' },
+    { name: 'Galaxy League', emoji: '🌌' }, { name: 'Legends League', emoji: '🏛️' },
+    { name: 'Hall of Fame League', emoji: '👑' }, { name: 'Dynasty League', emoji: '🐉' },
   ];
-  const TEAMS = [
-    'Backyard Bulldogs', 'Puddle Pups', 'Sandbox Sharks', 'Treehouse Tigers', 'Snowfort Seals',
-    'Lakeside Lions', 'Maple Moose', 'Riverside Rockets', 'Hilltop Hawks', 'Pinecone Penguins',
-    'Central Comets', 'Westfield Wolves', 'Northside Ninjas', 'Eastview Eagles', 'Southpoint Storm',
-    'State Stingrays', 'Valley Vipers', 'Canyon Cougars', 'Prairie Panthers', 'Glacier Grizzlies',
-    'Bay City Bears', 'Desert Dragons', 'Harbor Hurricanes', 'Thunder Turtles', 'Iron Ice Owls',
-    'Metro Mammoths', 'Capital Crushers', 'Skyline Sabers', 'Liberty Lightning', 'Frost Falcons',
-    'Galaxy Gorillas', 'Super Stars', 'Mighty Mustangs', 'Golden Giants', 'Polar Pythons',
-    'World Wonders', 'Planet Panthers', 'Cosmic Crocs', 'Legend Lynx', 'Ultimate Unicorns',
-  ];
+  // After the last league it keeps going: Dynasty League 2, 3, 4…
+  function leagueOf(L) {
+    const i = Math.floor(L / 5), last = LEAGUES.length - 1;
+    if (i <= last) return LEAGUES[i];
+    return { name: `${LEAGUES[last].name} ${i - last + 1}`, emoji: LEAGUES[last].emoji };
+  }
+  // Franchise names: a city and a mascot, picked once and used by every team in the franchise.
+  const CITIES = ['Lakeside', 'Riverside', 'Maple City', 'Harbor Bay', 'Thunder Valley', 'Pine Ridge', 'Sunnyvale', 'Iron Peak', 'Coral Coast', 'Frost Falls',
+    'Canyon City', 'Prairie Hill', 'Metro City', 'Liberty Bay', 'Golden Gate', 'Storm Point', 'Cedar Creek', 'Sky Harbor', 'Desert Springs', 'North Shore'];
+  const MASCOTS = ['Lions', 'Rockets', 'Hawks', 'Bulldogs', 'Comets', 'Wolves', 'Sharks', 'Eagles', 'Dragons', 'Bears',
+    'Panthers', 'Storm', 'Titans', 'Falcons', 'Thunder', 'Mustangs', 'Owls', 'Gators', 'Knights', 'Foxes'];
 
   // ── The 8 money makers. Every level uses the first n of them (more in later levels). ──
   // cost: first buy · grow: price grows this much each level · time: seconds per run · profit: per run at level 1 · coach: hire price
@@ -40,40 +48,67 @@
     { id: 'tv',       emoji: '📺', name: 'TV Deal',      cost: 1.49e7, grow: 1.10, time: 96,  profit: 7.46e6,  coach: 1.1e8 },
     { id: 'world',    emoji: '🛰️', name: 'World TV',     cost: 1.79e8, grow: 1.09, time: 192, profit: 8.96e7,  coach: 5.5e8 },
   ];
-  // Reaching one of these levels doubles a money maker's profit.
+  // Reaching one of these levels doubles a money maker's profit (and every 100 after 1000).
   const MILESTONES = [10, 25, 50, 100, 150, 200, 250, 300, 350, 400, 450, 500, 600, 700, 800, 900, 1000];
-  const milestonesHit = (lv) => { let n = 0; for (const m of MILESTONES) if (lv >= m) n++; else break; return n; };
-  const nextMilestone = (lv) => MILESTONES.find((m) => m > lv) || null;
+  const milestonesHit = (lv) => { let n = 0; for (const m of MILESTONES) if (lv >= m) n++; else break; if (lv >= 1100) n += Math.floor((lv - 1000) / 100); return n; };
+  const nextMilestone = (lv) => MILESTONES.find((m) => m > lv) || (Math.floor(lv / 100) + 1) * 100;
 
-  // ── Star cards (from 🎁 boxes). They stay forever and boost that money maker in every level. ──
+  // ── Star athletes (from 🎁 boxes and events). They stay forever and boost one money maker in every
+  //    level, twice as much in seasons of their own sport. Legendaries boost everything. ──
   const RARITY = {
     common:    { name: 'Common',    color: '#74c0fc', boost: 0.25 },
     rare:      { name: 'Rare',      color: '#b197fc', boost: 0.5 },
     epic:      { name: 'Epic',      color: '#ff922b', boost: 1 },
-    legendary: { name: 'Legendary', color: '#ffd43b', boost: 0.25 }, // boosts everything
+    legendary: { name: 'Legendary', color: '#ffd43b', boost: 0.2 },
   };
-  const CARDS = [
-    ['tina', '🙋‍♀️', 'Ticket Tina', 'tickets', 'common'], ['ted', '🧍‍♂️', 'Turnstile Ted', 'tickets', 'rare'], ['sally', '🤩', 'Sold-Out Sally', 'tickets', 'epic'],
-    ['hank', '👨‍🍳', 'Hot Dog Hank', 'snacks', 'common'], ['nora', '👩‍🍳', 'Nacho Nora', 'snacks', 'rare'], ['champ', '🧑‍🍳', 'Chef Champ', 'snacks', 'epic'],
-    ['jay', '🧑‍🎨', 'Jersey Jay', 'shop', 'common'], ['cora', '👸', 'Cap Queen Cora', 'shop', 'rare'], ['dex', '🕶️', 'Designer Dex', 'shop', 'epic'],
-    ['will', '🧑‍🏫', 'Whistle Will', 'camp', 'common'], ['kim', '🏃‍♀️', 'Coach Kim', 'camp', 'rare'], ['cam', '🦸', 'Captain Cam', 'camp', 'epic'],
-    ['hal', '🧑‍💼', 'Handshake Hal', 'sponsors', 'common'], ['dee', '👩‍💼', 'Deal-Maker Dee', 'sponsors', 'rare'], ['max', '🤑', 'Mega-Brand Max', 'sponsors', 'epic'],
-    ['bo', '🤵', 'Butler Bo', 'suites', 'common'], ['carla', '💁‍♀️', 'Comfy Carla', 'suites', 'rare'], ['rex', '🤴', 'Royal Rex', 'suites', 'epic'],
-    ['cal', '🎥', 'Camera Cal', 'tv', 'common'], ['ann', '🎙️', 'Announcer Ann', 'tv', 'rare'], ['stella', '🌟', 'Superstar Stella', 'tv', 'epic'],
-    ['sam', '📡', 'Satellite Sam', 'world', 'common'], ['gabi', '🌐', 'Globe-Trot Gabi', 'world', 'rare'], ['ruby', '🚀', 'Rocket Ruby', 'world', 'epic'],
-    ['moose', '🫎', 'Mascot Moose', null, 'legendary'], ['goat', '🐐', 'Golden Goat', null, 'legendary'], ['lucy', '🍀', 'Lucky Lucy', null, 'legendary'],
-  ].map(([id, emoji, name, station, rarity]) => ({ id, emoji, name, station, rarity }));
+  const SLOT_RARITY = ['common', 'common', 'common', 'rare', 'rare', 'rare', 'epic', 'epic', 'legendary'];
+  // [face, name, position] for money makers 0–7 in order, then the sport's legend (boosts everything).
+  const ROSTER = {
+    baseball: [['🧑🏽', 'Fastball Freddie', 'Pitcher'], ['👨🏻‍🦰', 'Mitts McGee', 'Catcher'], ['👩🏾', 'Dusty Diaz', 'Shortstop'], ['🧔🏿', 'Big Bert Bauer', 'First Base'],
+      ['👩🏼', 'Skye Rivers', 'Center Field'], ['🧑🏻', 'Lefty Lin', 'Closer'], ['👨🏾', 'Hammer Hayes', 'Slugger'], ['👨🏽', 'Rocket Romero', 'Ace Pitcher'], ['👩🏽‍🦱', 'Grand Slam Gracie', 'Legend']],
+    soccer: [['🧔🏽', 'Safe Hands Sanchez', 'Goalkeeper'], ['👨🏼', 'Wall Walker', 'Defender'], ['👩🏽', 'Maya Moreno', 'Midfielder'], ['🧑🏾', 'Zippy Zola', 'Winger'],
+      ['👨🏻', 'Nico Netbuster', 'Striker'], ['👩🏿', 'Ama Owusu', 'Captain'], ['👱🏻‍♂️', 'Lukas Lightfoot', 'Playmaker'], ['🧑🏼‍🦱', 'Curly Kowalski', 'Free-Kick Ace'], ['👩🏻‍🦰', 'Golden Boot Gabriela', 'Legend']],
+    basketball: [['🧑🏿', 'Dash Daniels', 'Point Guard'], ['👨🏼‍🦰', 'Swish Sullivan', 'Shooting Guard'], ['👩🏻', 'Kiki Park', 'Small Forward'], ['🧔🏾', 'Tank Thompson', 'Power Forward'],
+      ['👨🏻‍🦲', 'Tall Paul Petrov', 'Center'], ['🧑🏽‍🦱', 'Benny Bench', 'Sixth Man'], ['👩🏾‍🦱', 'Sky-High Shay', 'Dunk Champ'], ['👩🏿‍🦱', 'Rain Okafor', 'Three-Point Queen'], ['👸🏾', 'Buzzer-Beater Bree', 'Legend']],
+    football: [['🧑🏻‍🦱', "Kickin' Kenji", 'Kicker'], ['👨🏽‍🦱', 'Big Mo Moana', 'Lineman'], ['👨🏿', 'Juke Jackson', 'Running Back'], ['🧑🏽', 'Hands Hernandez', 'Receiver'],
+      ['👨🏻‍🦳', 'Crunch Callahan', 'Linebacker'], ['👩🏽‍🦰', 'Ronnie Reyes', 'Safety'], ['👱🏼', 'Laser Larsen', 'Quarterback'], ['🧔🏻', 'Titan Tate', 'Tight End'], ['👩🏾', 'Touchdown Tasha', 'Legend']],
+    hockey: [['🧔🏼', 'Brick Wall Bjorn', 'Goalie'], ['👨🏻', 'Blue-Line Blake', 'Defenseman'], ['👩🏽‍🦱', 'Wristshot Rosa', 'Winger'], ['🧑🏼', 'Faceoff Finn', 'Center'],
+      ['🧔🏾‍♂️', 'Grizzly Gus', 'Enforcer'], ['🧑🏾', 'Pucky Patel', 'Power Play'], ['👱🏽‍♂️', 'Snipes Sorensen', 'Sniper'], ['👩🏼‍🦳', 'Frost Fontaine', 'Captain'], ['👩🏻', 'Hat-Trick Hana', 'Legend']],
+  };
+  const CARDS = [];
+  SPORTS.forEach((sp, si) => ROSTER[sp.id].forEach(([emoji, name, pos], i) => CARDS.push({
+    id: ['bb', 'sc', 'bk', 'fb', 'hk'][si] + i, emoji, name, pos, sport: si, rarity: SLOT_RARITY[i], station: i < 8 ? STATIONS[i].id : null })));
+
+  // ── Events: one is always on. Each lasts 3½ days and has its own board, prizes and a special athlete. ──
+  const EVENTS = [
+    { id: 'allstar',  emoji: '⭐', name: 'All-Star Weekend', color: ['#5f3dc4', '#7950f2'], star: ['🌟', 'Star Power Sol', 'All-Star MVP'] },
+    { id: 'playoffs', emoji: '🏆', name: 'Playoff Push',     color: ['#c92a2a', '#e03131'], star: ['🧑🏿‍🦲', 'Clutch Carter', 'Playoff Hero'] },
+    { id: 'worldcup', emoji: '🌍', name: 'World Cup Fever',  color: ['#1864ab', '#1c7ed6'], star: ['🧑🏽‍🦱', 'Globetrotter Gio', 'World Star'] },
+    { id: 'winter',   emoji: '❄️', name: 'Winter Classic',   color: ['#0b7285', '#15aabf'], star: ['👩🏻‍🦳', 'Snowy Sato', 'Ice Queen'] },
+    { id: 'rivalry',  emoji: '🔥', name: 'Rivalry Week',     color: ['#d9480f', '#f76707'], star: ['😤', 'Rival Ray', 'Trash-Talk King'] },
+  ];
+  for (const ev of EVENTS) CARDS.push({ id: 'ev-' + ev.id, emoji: ev.star[0], name: ev.star[1], pos: ev.star[2], sport: null, event: ev.id, rarity: 'legendary', station: null, special: true });
   const CARD = Object.fromEntries(CARDS.map((c) => [c.id, c]));
-  // Copies needed in all to reach each card level (level 1 = 1 copy, level 2 = 3, level 3 = 6, ...).
-  const CARD_LEVELS = [1, 3, 6, 10, 15, 21, 28, 36, 45, 55, 66, 78, 91, 105, 120];
+  const EVENT_EPOCH = Date.UTC(2026, 0, 5); // a Monday
+  const EVENT_LENGTH = 84 * 3600e3;         // 3½ days: Monday → Thursday noon → Monday (UTC)
+  const EVENT_TIERS = 15;
+
+  // Copies needed in all to reach each athlete level (level 1 = 1 copy, level 2 = 3, level 3 = 6, …).
+  const CARD_LEVELS = Array.from({ length: 25 }, (_, i) => (i + 1) * (i + 2) / 2);
   const cardLevel = (copies) => { let lv = 0; for (const need of CARD_LEVELS) if (copies >= need) lv++; else break; return lv; };
   const cardCopiesForNext = (copies) => CARD_LEVELS.find((n) => n > copies) || null;
-  const cardBoost = (card, lv) => 1 + RARITY[card.rarity].boost * lv;
+  const SPECIAL_BOOST = 0.3; // event athletes
+  // How much this athlete multiplies its money maker (or everything) in a season of `sport`.
+  function cardBoost(card, lv, sport) {
+    if (!lv) return 1;
+    const b = card.special ? SPECIAL_BOOST : RARITY[card.rarity].boost;
+    return 1 + b * lv * (sport != null && card.sport === sport ? 2 : 1);
+  }
 
   // ── Boxes ──
   const BOXES = {
-    locker: { name: 'Locker Box', emoji: '🎁', cards: 3, price: 30,  odds: { common: 70, rare: 25, epic: 5, legendary: 0 } },
-    big:    { name: 'Trophy Box', emoji: '🏆', cards: 8, price: 100, odds: { common: 52, rare: 33, epic: 12, legendary: 3 } },
+    locker: { name: 'Locker Box', emoji: '🎁', cards: 4,  price: 30,  odds: { common: 68, rare: 26, epic: 5, legendary: 1 } },
+    big:    { name: 'Trophy Box', emoji: '🏆', cards: 10, price: 100, odds: { common: 50, rare: 33, epic: 13, legendary: 4 } },
   };
   const FREE_BOX_EVERY = 4 * 3600e3;   // a free Locker Box every 4 hours
   const HYPE_LENGTH = 3600e3;          // 📣 Hype: double money for 1 hour…
@@ -81,27 +116,58 @@
   const AWAY_CAP = 12 * 3600e3;        // coaches keep earning up to 12 hours while you're away
   const WARP = { gems: 25, hours: 1 }; // ⏩ Time Warp: 1 hour of coach money now
 
-  // ── Levels ──
-  const LEVEL_DATA = (root.FF_LEVELS || (typeof require === 'function' ? require('./levels.js') : []));
-  const LEVEL_COUNT = TEAMS.length;
+  // ── Levels (made by tools/tune.js). Past the tuned ones they keep going forever. ──
+  let DATA = root.FF_LEVELS || (typeof require === 'function' ? require('./levels.js') : null);
+  if (!DATA || !Array.isArray(DATA.levels)) DATA = { levels: [], events: [], grow: 3, eventGrow: 3 };
+  const TUNED = DATA.levels.length;
   const stationCount = (L) => Math.min(8, 3 + Math.floor(L / 2));
   const levelScale = (L) => Math.pow(10, Math.floor(L / 5)); // bigger numbers in bigger leagues
+  // Level L past the tuned ones copies a tuned level of the same sport, with bigger goals.
+  function templateOf(L, have) {
+    if (L < have) return { T: L, cycles: 0 };
+    const T = have - 5 + (L % 5), cycles = Math.floor((L - T) / 5);
+    return { T, cycles };
+  }
+  const taskCache = new Map();
+  function tasksFor(L) {
+    if (taskCache.has(L)) return taskCache.get(L);
+    if (!TUNED) return [];
+    const { T, cycles } = templateOf(L, TUNED);
+    const base = DATA.levels[T].tasks;
+    const tasks = cycles === 0 ? base : base.map((t) => t.t === 'earn' ? { ...t, n: niceNum(t.n * levelScale(L) / levelScale(T) * Math.pow(DATA.grow, cycles)) }
+      : t.t === 'level' ? { ...t, n: Math.round(t.n * (1 + 0.04 * cycles) / 5) * 5 } : t);
+    taskCache.set(L, tasks);
+    return tasks;
+  }
+  function eventGoals(E) {
+    const have = DATA.events.length; if (!have) return [];
+    const { T, cycles } = templateOf(E, have);
+    const goals = DATA.events[T].map((n) => cycles ? niceNum(n * levelScale(E) / levelScale(T) * Math.pow(DATA.eventGrow, cycles)) : n);
+    for (let i = 1; i < goals.length; i++) if (goals[i] <= goals[i - 1]) goals[i] = niceNum(goals[i - 1] * 1.15);
+    return goals;
+  }
+  const niceNum = (n) => { if (n < 100) return Math.floor(n); const e = Math.floor(Math.log10(n)) - 1; return Number(Math.floor(n / Math.pow(10, e)) + 'e' + e); };
   function levelInfo(L) {
-    const sport = SPORTS[L % SPORTS.length], league = LEAGUES[Math.floor(L / 5)] || LEAGUES[LEAGUES.length - 1];
-    return { L, sport, league, team: TEAMS[L] || 'Team ' + (L + 1), n: stationCount(L), scale: levelScale(L), tasks: (LEVEL_DATA[L] || {}).tasks || [] };
+    const sport = SPORTS[L % SPORTS.length];
+    return { L, sport, sportIndex: L % SPORTS.length, league: leagueOf(L), n: stationCount(L), scale: levelScale(L), tasks: tasksFor(L) };
   }
-  function stationInfo(L, k) {
+  function teamName(S, L) {
+    const f = S.franchise || {}; return `${f.city || 'Lakeside'} ${f.mascot || 'Lions'}`;
+  }
+  function stationInfo(B, k) {
     const s = STATIONS[k];
-    if (s.id === 'snacks') { const sp = SPORTS[L % SPORTS.length]; return { ...s, emoji: sp.snack[0], name: sp.snack[1] }; }
-    return s;
+    if (s.id !== 'snacks') return s;
+    if (B.event) return { ...s, emoji: '🍔', name: 'Burger Grill' };
+    const sp = SPORTS[B.L % SPORTS.length]; return { ...s, emoji: sp.snack[0], name: sp.snack[1] };
   }
+  const boardSport = (B) => (B.event ? null : B.L % SPORTS.length);
 
   // ── Money maths ──
-  function cardMults(cards) {
+  function cardMults(cards, sport) {
     const m = Object.fromEntries(STATIONS.map((s) => [s.id, 1])); let all = 1;
     for (const c of CARDS) {
-      const lv = cardLevel(cards[c.id] || 0); if (!lv) continue;
-      if (c.station) m[c.station] *= cardBoost(c, lv); else all *= cardBoost(c, lv);
+      const lv = cardLevel((cards && cards[c.id]) || 0); if (!lv) continue;
+      if (c.station) m[c.station] *= cardBoost(c, lv, sport); else all *= cardBoost(c, lv, sport);
     }
     for (const k in m) m[k] *= all;
     return m;
@@ -125,30 +191,50 @@
   }
   const coachCost = (L, k) => STATIONS[k].coach * levelScale(L);
 
-  // ── Save state ──
-  function newLevelState(L) {
-    const n = stationCount(L);
-    return { level: L, coins: 0, earned: 0, claimed: [], started: Date.now(),
-      stations: Array.from({ length: n }, (_, k) => ({ lv: k === 0 ? 1 : 0, prog: 0, run: false, coach: false })) };
+  // ── Saves ──
+  function newBoard(L, event) {
+    const B = { L, coins: 0, earned: 0, claimed: [],
+      stations: Array.from({ length: event ? Math.max(4, stationCount(L)) : stationCount(L) }, (_, k) => ({ lv: k === 0 ? 1 : 0, prog: 0, run: false, coach: false })) };
+    if (event) B.event = true;
+    return B;
   }
   function newGame(now = Date.now()) {
-    return { v: 1, ...newLevelState(0), gems: 10, trophies: 0, cards: {}, boxes: { locker: 1, big: 0 },
-      freeBoxAt: now + FREE_BOX_EVERY, hypeUntil: 0, hypeReadyAt: 0, last: now, lifetime: 0, opened: 0, buy: 1, created: now };
+    return { v: 2, level: 0, main: newBoard(0), event: null, gems: 10, trophies: 0, cards: {}, boxes: { locker: 1, big: 0 },
+      freeBoxAt: now + FREE_BOX_EVERY, hypeUntil: 0, hypeReadyAt: 0, last: now, lifetime: 0, opened: 0, buy: 1, created: now,
+      franchise: { city: CITIES[Math.floor(Math.random() * CITIES.length)], mascot: MASCOTS[Math.floor(Math.random() * MASCOTS.length)], named: false },
+      eventsPlayed: 0, eventTiers: 0, saved: 0 };
   }
+  // Older saves (version 1 had one board right in the save).
+  function migrate(S) {
+    if (!S || typeof S !== 'object') return null;
+    if (S.v === 2) return S;
+    if (S.v === 1 && Array.isArray(S.stations)) {
+      const N = newGame(S.created || Date.now());
+      const main = { L: S.level, coins: S.coins, earned: S.earned, claimed: S.claimed || [], stations: S.stations };
+      const cards = {}; // the old staff cards become gems: 5 each
+      const oldCopies = Object.values(S.cards || {}).reduce((a, b) => a + b, 0);
+      return { ...N, level: S.level, main, gems: (S.gems || 0) + oldCopies * 5, trophies: S.trophies || 0, cards, boxes: S.boxes || N.boxes,
+        freeBoxAt: S.freeBoxAt || N.freeBoxAt, hypeUntil: S.hypeUntil || 0, hypeReadyAt: S.hypeReadyAt || 0, last: S.last || Date.now(),
+        lifetime: S.lifetime || 0, opened: S.opened || 0, buy: S.buy || 1, champion: undefined };
+    }
+    return null;
+  }
+  // Which save is further along (for choosing between this device and the account).
+  const progressScore = (S) => [S.level || 0, (S.main && S.main.claimed || []).filter(Boolean).length, S.lifetime || 0];
+  function further(a, b) { const x = progressScore(a), y = progressScore(b); for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i] ? a : b; return (a.saved || 0) >= (b.saved || 0) ? a : b; }
 
-  // Run the clock forward dt ms. Coached stations loop; a tapped station finishes its one run.
+  // Run the clock forward dt ms on one board. Coached stations loop; a tapped station finishes its one run.
   // Returns coins earned and which stations finished a run (for the little "+🪙" pops).
-  function advance(S, dt, now = Date.now()) {
-    if (dt <= 0) return { coins: 0, done: [] };
-    const mults = cardMults(S.cards);
+  function advanceBoard(S, B, dt, now) {
+    const mults = cardMults(S.cards, boardSport(B));
     let earned = 0; const done = [];
     // Split at the moment Hype runs out so the double money stops on time.
     const hypeLeft = Math.max(0, Math.min(dt, S.hypeUntil - (now - dt)));
     const parts = hypeLeft > 0 && hypeLeft < dt ? [[hypeLeft, 2], [dt - hypeLeft, 1]] : [[dt, hypeLeft > 0 ? 2 : 1]];
     for (const [ms, hype] of parts) {
-      S.stations.forEach((st, k) => {
+      B.stations.forEach((st, k) => {
         if (st.lv <= 0 || (!st.coach && !st.run)) return;
-        const t = STATIONS[k].time * 1000, p = profitAt(S.level, k, st.lv, mults) * hype;
+        const t = STATIONS[k].time * 1000, p = profitAt(B.L, k, st.lv, mults) * hype;
         st.prog += ms / t;
         if (st.coach) {
           const runs = Math.floor(st.prog); st.prog -= runs; st.run = true;
@@ -156,74 +242,132 @@
         } else if (st.prog >= 1) { earned += p; st.prog = 0; st.run = false; done.push(k); }
       });
     }
-    S.coins += earned; S.earned += earned; S.lifetime += earned;
+    B.coins += earned; B.earned += earned;
     return { coins: earned, done };
   }
-  // Coins per second from coached stations (what you earn while away).
-  function awayRate(S) {
-    const mults = cardMults(S.cards);
-    return S.stations.reduce((sum, st, k) => sum + (st.coach && st.lv > 0 ? profitAt(S.level, k, st.lv, mults) / STATIONS[k].time : 0), 0);
+  function advance(S, dt, now = Date.now()) {
+    if (dt <= 0) return { coins: 0, done: [], event: { coins: 0, done: [] } };
+    const r = advanceBoard(S, S.main, dt, now);
+    S.lifetime += r.coins;
+    // The event board only runs while its event is on.
+    if (S.event && S.event.board) {
+      const end = S.event.endsAt, from = now - dt;
+      const evDt = Math.max(0, Math.min(now, end) - from);
+      r.event = evDt > 0 ? advanceBoard(S, S.event.board, evDt, Math.min(now, end)) : { coins: 0, done: [] };
+    } else r.event = { coins: 0, done: [] };
+    return r;
+  }
+  // Coins per second from coached stations (what a board earns while you're away).
+  function awayRate(S, B) {
+    const mults = cardMults(S.cards, boardSport(B));
+    return B.stations.reduce((sum, st, k) => sum + (st.coach && st.lv > 0 ? profitAt(B.L, k, st.lv, mults) / STATIONS[k].time : 0), 0);
   }
 
-  function tap(S, k) { const st = S.stations[k]; if (st.lv > 0 && !st.coach && !st.run) { st.run = true; st.prog = 0; return true; } return false; }
-  function buyCount(S, k) {
-    const st = S.stations[k], mode = S.buy;
+  function tap(B, k) { const st = B.stations[k]; if (st.lv > 0 && !st.coach && !st.run) { st.run = true; st.prog = 0; return true; } return false; }
+  function buyCount(S, B, k) {
+    const st = B.stations[k], mode = S.buy;
     if (st.lv === 0) return 1;
-    if (mode === 'max') return Math.max(1, maxAffordable(S.level, k, st.lv, S.coins));
-    if (mode === 'next') return (nextMilestone(st.lv) || st.lv + 1) - st.lv;
+    if (mode === 'max') return Math.max(1, maxAffordable(B.L, k, st.lv, B.coins));
+    if (mode === 'next') return nextMilestone(st.lv) - st.lv;
     return mode;
   }
-  function buy(S, k, n = buyCount(S, k)) {
-    const st = S.stations[k], c = costOf(S.level, k, st.lv, n);
-    if (S.coins < c * (1 - 1e-9)) return false;
-    S.coins = Math.max(0, S.coins - c); st.lv += n; return true;
+  function buy(S, B, k, n = buyCount(S, B, k)) {
+    const st = B.stations[k], c = costOf(B.L, k, st.lv, n);
+    if (B.coins < c * (1 - 1e-9)) return false;
+    B.coins = Math.max(0, B.coins - c); st.lv += n; return true;
   }
-  function hire(S, k) {
-    const st = S.stations[k], c = coachCost(S.level, k);
-    if (st.lv <= 0 || st.coach || S.coins < c) return false;
-    S.coins -= c; st.coach = true; st.run = true; return true;
+  function hire(B, k) {
+    const st = B.stations[k], c = coachCost(B.L, k);
+    if (st.lv <= 0 || st.coach || B.coins < c) return false;
+    B.coins -= c; st.coach = true; st.run = true; return true;
   }
 
-  // ── Tasks ──
+  // ── Season tasks ──
   // { t:'earn', n } · { t:'open', s } · { t:'coach', s } · { t:'level', s, n }
-  function taskProgress(S, task) {
-    const st = S.stations[task.s];
+  function taskProgress(B, task) {
+    const st = B.stations[task.s];
     switch (task.t) {
-      case 'earn': return Math.min(1, S.earned / task.n);
+      case 'earn': return Math.min(1, B.earned / task.n);
       case 'open': return st && st.lv > 0 ? 1 : 0;
       case 'coach': return st && st.coach ? 1 : 0;
       case 'level': return st ? Math.min(1, st.lv / task.n) : 0;
     }
     return 0;
   }
-  const taskDone = (S, task) => taskProgress(S, task) >= 1;
+  const taskDone = (B, task) => taskProgress(B, task) >= 1;
   // The tasks on screen: the first 3 not yet claimed.
   function visibleTasks(S) {
-    if (S.champion) return [];
-    const tasks = levelInfo(S.level).tasks, out = [];
-    for (let i = 0; i < tasks.length && out.length < 3; i++) if (!S.claimed[i]) out.push(i);
+    const tasks = tasksFor(S.level), out = [];
+    for (let i = 0; i < tasks.length && out.length < 3; i++) if (!S.main.claimed[i]) out.push(i);
     return out;
   }
-  const taskReward = (L, i) => ({ gems: 3 + Math.floor(L / 2), box: i % 3 === 2 ? 'locker' : null });
-  const levelReward = (L) => ({ gems: 15 + 3 * L, box: 'big', trophies: 1 });
+  const taskReward = (L, i) => ({ gems: 3 + Math.floor(Math.min(L, 80) / 2), box: i % 3 === 2 ? 'locker' : null });
+  const levelReward = (L) => ({ gems: 15 + 3 * Math.min(L, 80), box: 'big', trophies: 1 });
   function claimTask(S, i) {
-    const task = levelInfo(S.level).tasks[i];
-    if (!task || S.claimed[i] || !taskDone(S, task) || !visibleTasks(S).includes(i)) return null;
-    S.claimed[i] = true;
+    const task = tasksFor(S.level)[i];
+    if (!task || S.main.claimed[i] || !taskDone(S.main, task) || !visibleTasks(S).includes(i)) return null;
+    S.main.claimed[i] = true;
     const r = taskReward(S.level, i);
     S.gems += r.gems; if (r.box) S.boxes[r.box] = (S.boxes[r.box] || 0) + 1;
     return r;
   }
-  const levelComplete = (S) => { if (S.champion) return false; const t = levelInfo(S.level).tasks; return t.length > 0 && t.every((_, i) => S.claimed[i]); };
+  const levelComplete = (S) => { const t = tasksFor(S.level); return t.length > 0 && t.every((_, i) => S.main.claimed[i]); };
   function nextLevel(S) {
     if (!levelComplete(S)) return null;
     const r = levelReward(S.level);
     S.gems += r.gems; S.boxes[r.box] = (S.boxes[r.box] || 0) + 1; S.trophies += r.trophies;
-    if (S.level + 1 >= LEVEL_COUNT) { S.champion = true; S.claimed = []; S.earned = 0; return r; } // keep playing the last team for fun
-    Object.assign(S, newLevelState(S.level + 1));
+    S.level++; S.main = newBoard(S.level);
     return r;
   }
-  const finishedAll = (S) => !!S.champion;
+  // Seasons won in each sport so far (for the franchise screen).
+  function seasonsBySport(S) { return SPORTS.map((_, i) => (S.level > i ? Math.floor((S.level - 1 - i) / 5) + 1 : 0)); }
+
+  // ── Events ──
+  const eventSlot = (now) => Math.floor((now - EVENT_EPOCH) / EVENT_LENGTH);
+  function eventInfo(slot) {
+    const def = EVENTS[((slot % EVENTS.length) + EVENTS.length) % EVENTS.length];
+    return { slot, def, startsAt: EVENT_EPOCH + slot * EVENT_LENGTH, endsAt: EVENT_EPOCH + (slot + 1) * EVENT_LENGTH };
+  }
+  // Prize for reaching event tier i (0-based). Event athlete copies at tiers 5, 10 and 15.
+  function eventReward(E, i) {
+    const r = { gems: 4 + Math.floor(Math.min(E, 80) / 3) + i, box: null, star: 0 };
+    if (i === 4 || i === 9) r.star = 1;
+    if (i === 14) r.star = 2;
+    if (i === 2 || i === 6 || i === 11) r.box = 'locker';
+    if (i === 7 || i === 13) r.box = 'big';
+    return r;
+  }
+  // Start this slot's event (with goals sized to how far the player is) when it's a new one.
+  // Returns the prizes the old event still owed (tiers reached but not yet given), if any.
+  function ensureEvent(S, now = Date.now()) {
+    const info = eventInfo(eventSlot(now));
+    if (S.event && S.event.slot === info.slot) return null;
+    let owed = null;
+    if (S.event && S.event.board) owed = grantEventTiers(S);
+    const E = Math.max(0, S.level - 1);
+    S.event = { slot: info.slot, id: info.def.id, endsAt: info.endsAt, E, tier: 0, board: newBoard(E, true) };
+    if (owed && owed.length) return owed;
+    return null;
+  }
+  function eventTierProgress(S) {
+    const ev = S.event; if (!ev) return null;
+    const goals = eventGoals(ev.E), reached = goals.filter((g) => ev.board.earned >= g).length;
+    return { goals, reached, given: ev.tier, next: goals[reached] || null };
+  }
+  // Give every tier reached and not yet given. Returns [{ i, reward }].
+  function grantEventTiers(S) {
+    const ev = S.event; if (!ev) return [];
+    const goals = eventGoals(ev.E), out = [];
+    while (ev.tier < goals.length && ev.board.earned >= goals[ev.tier]) {
+      const i = ev.tier, r = eventReward(ev.E, i);
+      S.gems += r.gems; if (r.box) S.boxes[r.box] = (S.boxes[r.box] || 0) + 1;
+      if (r.star) S.cards['ev-' + ev.id] = (S.cards['ev-' + ev.id] || 0) + r.star;
+      ev.tier++; S.eventTiers = (S.eventTiers || 0) + 1;
+      if (i === 0) S.eventsPlayed = (S.eventsPlayed || 0) + 1;
+      out.push({ i, reward: r });
+    }
+    return out;
+  }
 
   // ── Boxes, Hype, Time Warp ──
   function rollCards(kind, rnd = Math.random) {
@@ -231,7 +375,7 @@
     for (let i = 0; i < box.cards; i++) {
       let r = rnd() * 100, rarity = 'common';
       for (const [name, w] of Object.entries(box.odds)) { if (r < w) { rarity = name; break; } r -= w; }
-      const pool = CARDS.filter((c) => c.rarity === rarity);
+      const pool = CARDS.filter((c) => c.rarity === rarity && !c.special);
       out.push(pool[Math.floor(rnd() * pool.length)].id);
     }
     return out;
@@ -250,19 +394,20 @@
   function buyBox(S, kind) { const p = BOXES[kind].price; if (S.gems < p) return false; S.gems -= p; S.boxes[kind] = (S.boxes[kind] || 0) + 1; return true; }
   function claimFreeBox(S, now = Date.now()) { if (now < S.freeBoxAt) return false; S.boxes.locker = (S.boxes.locker || 0) + 1; S.freeBoxAt = now + FREE_BOX_EVERY; return true; }
   function startHype(S, now = Date.now()) { if (now < S.hypeReadyAt) return false; S.hypeUntil = now + HYPE_LENGTH; S.hypeReadyAt = now + HYPE_EVERY; return true; }
-  function timeWarp(S, now = Date.now()) {
+  function timeWarp(S, B, now = Date.now()) {
     if (S.gems < WARP.gems) return null;
-    const rate = awayRate(S); if (rate <= 0) return null;
+    const rate = awayRate(S, B); if (rate <= 0) return null;
     S.gems -= WARP.gems; const c = rate * WARP.hours * 3600 * (now < S.hypeUntil ? 2 : 1);
-    S.coins += c; S.earned += c; S.lifetime += c; return c;
+    B.coins += c; B.earned += c; if (!B.event) S.lifetime += c; return c;
   }
+  const athletesOwned = (S) => CARDS.filter((c) => (S.cards[c.id] || 0) > 0).length;
 
-  // ── Numbers for kids: 1.2K, 3.4M, 5.6B … ──
+  // ── Numbers: 1.2K, 3.4M, 5.6B … ──
   const UNITS = ['', 'K', 'M', 'B', 'T', 'Qa', 'Qi', 'Sx', 'Sp', 'Oc', 'No', 'Dc', 'Ud', 'Dd', 'Td', 'Qad', 'Qid', 'Sxd', 'Spd', 'Ocd', 'Nod', 'Vg'];
   function fmt(n) {
     if (!isFinite(n)) return '∞';
     if (n < 1000) return n < 10 && n % 1 ? n.toFixed(1) : String(Math.floor(n));
-    let u = Math.floor(Math.log10(n) / 3); if (u >= UNITS.length) return n.toExponential(2);
+    const u = Math.floor(Math.log10(n) / 3); if (u >= UNITS.length) return n.toExponential(2).replace('+', '');
     const v = n / Math.pow(1000, u);
     return (v >= 100 ? Math.floor(v) : v >= 10 ? (Math.floor(v * 10) / 10) : (Math.floor(v * 100) / 100)) + UNITS[u];
   }
@@ -270,14 +415,16 @@
     const s = Math.max(0, Math.ceil(ms / 1000));
     if (s < 60) return s + 's';
     const m = Math.floor(s / 60); if (m < 60) return m + 'm ' + String(s % 60).padStart(2, '0') + 's';
-    const h = Math.floor(m / 60); return h + 'h ' + String(m % 60).padStart(2, '0') + 'm';
+    const h = Math.floor(m / 60); if (h < 48) return h + 'h ' + String(m % 60).padStart(2, '0') + 'm';
+    return Math.floor(h / 24) + 'd ' + (h % 24) + 'h';
   }
 
-  const FF = { SPORTS, LEAGUES, TEAMS, STATIONS, MILESTONES, RARITY, CARDS, CARD, CARD_LEVELS, BOXES,
-    FREE_BOX_EVERY, HYPE_LENGTH, HYPE_EVERY, AWAY_CAP, WARP, LEVEL_COUNT,
-    milestonesHit, nextMilestone, cardLevel, cardCopiesForNext, cardBoost, cardMults, stationCount, levelScale, levelInfo, stationInfo,
-    profitAt, costOf, maxAffordable, coachCost, newGame, newLevelState, advance, awayRate, tap, buyCount, buy, hire,
-    taskProgress, taskDone, visibleTasks, taskReward, levelReward, claimTask, levelComplete, nextLevel, finishedAll,
-    rollCards, openBox, buyBox, claimFreeBox, startHype, timeWarp, fmt, fmtTime };
+  const FF = { SPORTS, LEAGUES, CITIES, MASCOTS, STATIONS, MILESTONES, RARITY, CARDS, CARD, CARD_LEVELS, BOXES, EVENTS, EVENT_LENGTH, EVENT_TIERS,
+    FREE_BOX_EVERY, HYPE_LENGTH, HYPE_EVERY, AWAY_CAP, WARP, TUNED,
+    leagueOf, milestonesHit, nextMilestone, cardLevel, cardCopiesForNext, cardBoost, cardMults, stationCount, levelScale, levelInfo, tasksFor, eventGoals,
+    teamName, stationInfo, boardSport, profitAt, costOf, maxAffordable, coachCost, newBoard, newGame, migrate, further, progressScore,
+    advance, advanceBoard, awayRate, tap, buyCount, buy, hire, taskProgress, taskDone, visibleTasks, taskReward, levelReward, claimTask,
+    levelComplete, nextLevel, seasonsBySport, eventSlot, eventInfo, eventReward, ensureEvent, eventTierProgress, grantEventTiers,
+    rollCards, openBox, buyBox, claimFreeBox, startHype, timeWarp, athletesOwned, niceNum, fmt, fmtTime };
   if (typeof module === 'object' && module.exports) module.exports = FF; else root.FF = FF;
 })(typeof window !== 'undefined' ? window : globalThis);

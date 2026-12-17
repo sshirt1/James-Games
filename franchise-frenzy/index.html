@@ -7,7 +7,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#14213d">
 <title>Franchise Frenzy</title>
-<meta name="claude:search" content="Franchise Frenzy is an idle tap-and-upgrade sports team tycoon game for kids, with no ads. You run a sports team's money makers (Ticket Booth, Snack Stand, Team Shop, Sports Camp, Sponsors, VIP Suites, TV Deal, World TV): tap to run them, upgrade them for more coins, reach star milestones that double profit, and hire coaches so they run by themselves and keep earning while you are away (up to 12 hours). Each of 40 levels is a new team in a bigger league (Backyard, Little League, High School, College, Minor, Pro, All-Star, World) across baseball, soccer, basketball, football and hockey, with tasks to complete; early levels take minutes, later ones take days. Rewards are gems and Locker or Trophy Boxes of 27 star cards that level up with copies and permanently boost a money maker in every later level. A free box every 4 hours and a Hype double-money boost every 4 hours replace ad videos. Saves on the device.">
+<meta name="claude:search" content="Franchise Frenzy is an idle tap-and-upgrade sports team tycoon game for kids, with no ads. You run a sports team's money makers (Ticket Booth, Snack Stand, Team Shop, Sports Camp, Sponsors, VIP Suites, TV Deal, World TV): tap to run them, upgrade them for more coins, reach star milestones that double profit, and hire coaches so they run by themselves and keep earning while you are away (up to 12 hours). You name a multi-sport franchise with a team in baseball, soccer, basketball, football and hockey; each level is a season for the next sport, and every 5 levels the franchise moves up a league (Backyard, Little League, High School, College, Minor, Pro, All-Star, World, Galaxy, Legends, Hall of Fame, then Dynasty League 2, 3… forever), with tasks to finish; early levels take minutes, later ones days. Rewards are gems and Locker or Trophy Boxes of 45 star athletes (9 per sport with positions, on a Team Roster) that level up with copies and permanently boost a money maker in every level, double in their own sport. A 3½-day event is always running from level 3 (All-Star Weekend, Playoff Push, World Cup Fever, Winter Classic, Rivalry Week) with its own stadium, 15 prize tiers and a special event athlete. A free box every 4 hours and a Hype double-money boost every 4 hours replace ad videos. Signing in with the family account saves the franchise in the cloud and puts you on a leaderboard ranked by level.">
 <link rel="icon" href="../icon-512.png">
 <link rel="apple-touch-icon" href="../icon-512.png">
 <style>
@@ -121,6 +121,59 @@ aside{width:320px;flex:none;display:flex;flex-direction:column;gap:10px;overflow
 .shoprow b{font-size:19px}
 .shoprow small{display:block;color:#495057;font-size:14px}
 
+/* season / event tabs */
+.tabs{display:flex;gap:8px;margin-bottom:10px}
+.tabs button{flex:1;min-height:56px;border-radius:18px;background:rgba(10,18,40,.6);font-weight:800;font-size:17px;padding:0 12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tabs button.on{background:#fff;color:var(--dark)}
+.tabs .tb{background:var(--gold);color:var(--dark);border-radius:10px;padding:1px 7px;font-size:14px}
+.eventview .pill.coins{background:rgba(177,151,252,.35)}
+.lvbtn{display:block;width:100%;text-align:left;color:inherit;font:inherit}
+.lvhead .more{margin-left:auto;font-size:26px}
+.tiers{display:flex;flex-direction:column;gap:6px}
+.tier{display:flex;flex-wrap:wrap;align-items:center;gap:8px;background:rgba(255,255,255,.08);border-radius:12px;padding:6px 10px;font-size:15px}
+.tier .tn{width:28px;text-align:center;font-weight:900}
+.tier .tg{flex:1;font-weight:700}
+.tier.got{opacity:.6}
+.tier.next{background:rgba(255,212,59,.22);outline:2px solid var(--gold)}
+.tier .meter{width:100%;height:8px;margin:2px 0 0}
+.cloud{font-size:20px}
+.soft{font-size:15px;color:#495057}
+.soft2{font-size:15px;opacity:.85;margin:6px 0}
+.cardx .ce{position:relative;display:inline-block}
+.cardx .sp{position:absolute;right:-12px;bottom:-2px;font-size:20px}
+.cardx .home{color:#2b8a3e}
+.cardx .tag.lv{background:#4c6ef5}
+.boosts{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;background:#f1f3f5;border-radius:16px;padding:10px;font-size:15px}
+.boosts b{width:100%}
+.boosts span{background:#fff;border-radius:10px;padding:3px 8px;font-weight:700}
+.rtabs{display:flex;gap:6px;justify-content:center;margin-top:10px;flex-wrap:wrap}
+.rtabs button{min-width:56px;min-height:48px;border-radius:14px;background:#e9ecef;font-size:22px;font-weight:800;padding:0 12px}
+.rtabs button.on{background:#4c6ef5;color:#fff}
+.franchise{display:flex;flex-direction:column;gap:8px;text-align:left}
+.frow{display:flex;align-items:center;gap:12px;background:#f1f3f5;border-radius:16px;padding:10px 14px}
+.frow.now{outline:3px solid var(--gold)}
+.frow .fe{font-size:40px}.frow div{flex:1}.frow small{display:block;color:#495057}
+.frow .fw{font-weight:900;font-size:20px}
+.stats{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:12px 0}
+.stats span{background:#f1f3f5;border-radius:12px;padding:6px 10px}
+.namerow{display:flex;gap:8px;margin:10px 0}
+.namerow input{flex:1;min-height:56px;border-radius:14px;border:2px solid #ced4da;font:inherit;font-size:20px;padding:0 12px;min-width:0}
+.lb{display:flex;flex-direction:column;gap:6px;text-align:left;margin:10px 0}
+.lbrow{display:flex;align-items:center;gap:10px;background:#f1f3f5;border-radius:14px;padding:8px 12px}
+.lbrow.me{outline:3px solid var(--gold);background:#fff9db}
+.lbrow .rk{width:34px;text-align:center;font-weight:900;font-size:22px}
+.lbrow .av{width:44px;height:44px;flex:none;border-radius:50%;overflow:hidden;display:grid;place-items:center;font-size:30px}
+.lbrow div{flex:1}.lbrow small{display:block;color:#495057}
+.lbrow .lv{text-align:right}
+.account{background:rgba(255,255,255,.1);border-radius:20px;padding:12px;text-align:left;margin-top:6px}
+.acct{display:flex;align-items:center;gap:10px}
+.acct small{display:block;opacity:.85;font-size:14px}
+.acct div{flex:1}
+.avbtn{width:56px;height:56px;border-radius:50%;background:#fff;overflow:hidden;flex:none;padding:0;font-size:30px}
+.signin .namerow input{border:0}
+.btn.small{min-height:48px;font-size:17px;padding:0 14px;margin:4px}
+.row2{display:flex;gap:6px}.row2 .btn{flex:1;margin:0;font-size:19px;padding:0 8px}
+
 /* start screen */
 #start{position:fixed;inset:0;z-index:10;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:20px;
   background:radial-gradient(circle at 50% 30%,#3a5ba0,#14213d 70%)}
@@ -129,8 +182,9 @@ aside{width:320px;flex:none;display:flex;flex-direction:column;gap:10px;overflow
 @keyframes bob{50%{transform:translateY(-10px)}}
 #start .sub{font-size:20px;opacity:.9;margin:10px 0 20px}
 #start .btns{display:flex;flex-direction:column;gap:6px;width:min(420px,100%)}
-#start .btn{width:100%}
-#start .small{font-size:16px;min-height:48px;background:transparent;opacity:.7;color:#fff}
+#start .btns>.btn{width:100%;margin:0}
+#start #resetBtn{font-size:16px;min-height:48px;background:transparent;opacity:.7;color:#fff}
+#start{overflow-y:auto;justify-content:flex-start;padding-top:max(30px,env(safe-area-inset-top))}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--dark);color:#fff;border-radius:18px;padding:12px 22px;font-weight:800;font-size:18px;z-index:30;
   box-shadow:0 6px 20px rgba(0,0,0,.4);transition:opacity .3s;max-width:90vw;text-align:center}
 
@@ -149,6 +203,8 @@ aside{width:320px;flex:none;display:flex;flex-direction:column;gap:10px;overflow
   #awayInfo{display:none}
   .lvhead .big{font-size:36px}
   .money{order:-1;width:100%;justify-content:center}
+  .tabs button{font-size:15px}
+  #start .logo{font-size:64px}
   .bar{justify-content:center}
 }
 </style>
@@ -161,23 +217,19 @@ aside{width:320px;flex:none;display:flex;flex-direction:column;gap:10px;overflow
     <div class="money">
       <div class="pill coins">🪙 <span id="coins">0</span></div>
       <div class="pill">💎 <span id="gems">0</span></div>
+      <span id="cloudDot" class="cloud"></span>
     </div>
     <button class="ib" id="hypeBtn" aria-label="Hype">📣<span class="lbl" id="hypeLbl">Hype</span></button>
     <button class="ib" id="boxBtn" aria-label="Boxes">🎁<span class="lbl" id="boxLbl">Boxes</span><span class="badge hidden" id="boxBadge"></span></button>
-    <button class="ib" id="teamBtn" aria-label="Team">🃏<span class="lbl">Team</span></button>
+    <button class="ib" id="rosterBtn" aria-label="Roster">🧑‍🤝‍🧑<span class="lbl">Roster</span></button>
     <button class="ib" id="shopBtn" aria-label="Shop">🛒<span class="lbl">Shop</span></button>
+    <button class="ib" id="rankBtn" aria-label="Leaderboard">🏆</button>
   </header>
   <div class="main">
-    <aside>
-      <div class="panel">
-        <div class="lvhead"><div class="big" id="lvEmoji">⚾</div><div><h2 id="lvTeam">Team</h2><p id="lvLeague">League</p></div></div>
-        <div class="meter"><i id="lvMeter" style="width:0"></i></div>
-        <p class="away" id="lvCount"></p>
-      </div>
-      <div class="panel tasks"><h3>📋 Tasks</h3><div id="tasks"></div><div id="winArea"></div></div>
-      <div class="panel away" id="awayInfo"></div>
-    </aside>
+    <aside id="side"></aside>
     <section id="field">
+      <div id="tabs" class="tabs hidden"><button data-view="main" id="tabMain">🏟️ <span id="tabMainTxt">Season</span></button>
+        <button data-view="event" id="tabEvent"><span id="tabEventIco">🎉</span> <span id="tabEventTxt">Event</span> <span class="tb" id="tabEventBadge"></span></button></div>
       <div id="hypebar" class="hypebar hidden"></div>
       <div class="fieldtop"><div class="title" id="fieldTitle">Your Stadium</div><button class="buymode" id="buyMode">Buy ×1</button></div>
       <div class="grid" id="grid"></div>
@@ -188,11 +240,13 @@ aside{width:320px;flex:none;display:flex;flex-direction:column;gap:10px;overflow
 <div id="start">
   <div class="logo">🏟️</div>
   <h1>Franchise Frenzy</h1>
-  <p class="sub" id="startSub">Build a team from the backyard to the World League!</p>
+  <p class="sub" id="startSub">Build a sports franchise from the backyard to the Dynasty League!</p>
   <div class="btns">
     <button class="btn gold" id="playBtn">▶️ Play</button>
+    <div class="row2"><button class="btn" id="franchiseBtn">🏢 Franchise</button><button class="btn" id="rankBtn2">🏆 Leaderboard</button></div>
     <button class="btn" id="howBtn">❓ How to play</button>
     <a class="btn grey" href="../" style="display:flex;align-items:center;justify-content:center;text-decoration:none">🏠 All games</a>
+    <div id="account" class="account"></div>
     <button class="btn small" id="resetBtn">🔄 Start over</button>
   </div>
 </div>
@@ -200,9 +254,10 @@ aside{width:320px;flex:none;display:flex;flex-direction:column;gap:10px;overflow
 <div id="overlay" class="overlay hidden"><div class="sheet" id="sheet"></div></div>
 <div id="toast" class="toast hidden"></div>
 
+<script src="../pinochle/vendor/supabase.js"></script>
 <script src="levels.js"></script>
 <script src="engine.js"></script>
-<script src="game.js"></script>
+<script type="module" src="game.js"></script>
 <!-- counts a visit for the site owner's 📈 Usage page (no names; see pinochle/js/usage.js) -->
 <script type="module" src="../pinochle/js/usage.js"></script>
 </body>
