@@ -16,7 +16,7 @@ const n = FF.maxAffordable(0, 0, 10, 500); assert(FF.costOf(0, 0, 10, n) <= 500 
 assert.equal(FF.nextMilestone(1000), 1100); assert.equal(FF.milestonesHit(1250), 17 + 2);
 
 // Coaches run by themselves, and Hype stops on time
-S = FF.newGame(0); B = S.main; B.coins = 100; assert(FF.hire(B, 0));
+S = FF.newGame(0); B = S.main; B.coins = 999; assert(!FF.hire(S, B, 0)); B.coins = 1000; assert(FF.hire(S, B, 0)); assert.equal(B.coins, 0);
 FF.advance(S, 5000, 5000); assert.equal(B.earned, 5);
 S.hypeUntil = 7000; FF.advance(S, 4000, 9000); assert.equal(B.earned, 5 + 2 * 2 + 2);
 
@@ -52,6 +52,8 @@ assert.equal(FF.cardMults(S.cards, 0).snacks, 1 + 0.25 * 2 * 2);
 assert.equal(FF.cardMults(S.cards, 1).snacks, 1 + 0.25 * 2);
 assert.equal(FF.cardMults(S.cards, null).snacks, 1.5);
 assert.equal(FF.CARDS.filter((c) => !c.special).length, 45);
+// coaches cost more when athletes boost that money maker
+assert.equal(FF.coachCost(0, 1, FF.cardMults(S.cards, 0)), FF.coachCost(0, 1) * 2);
 let seed = 1; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
 const got = FF.openBox(S, 'locker', rnd); assert.equal(got.length, 4); assert.equal(S.boxes.locker, 0);
 assert(got.every((x) => !FF.CARD[x.id].special), 'event athletes only come from events');
@@ -67,12 +69,14 @@ assert(info.startsAt <= t0 && t0 < info.endsAt); assert.equal(ev.E, 3); assert.e
 assert.equal(FF.ensureEvent(S, t0 + 1000), null); assert.equal(S.event, ev, 'same event');
 ev.board.earned = FF.eventGoals(3)[5];
 const gems = S.gems, got2 = FF.grantEventTiers(S);
-assert.equal(got2.length, 6); assert(S.gems > gems); assert.equal(S.cards['ev-' + ev.id], 1, 'event athlete at tier 5');
-ev.board.earned = FF.eventGoals(3)[7];
+assert.equal(got2.length, 6); assert(S.gems > gems); assert(!S.cards['ev-' + ev.id]);
+ev.board.earned = FF.eventGoals(3)[9]; FF.grantEventTiers(S); assert.equal(S.cards['ev-' + ev.id], 1, 'event athlete at tier 10');
+assert(Math.abs(FF.eventScore(S) - 10) < 1e-9);
+ev.board.earned = FF.eventGoals(3)[12];
 const owed = FF.ensureEvent(S, info.endsAt + 1);
-assert.equal(owed.length, 2); assert.notEqual(S.event.slot, ev.slot);
+assert.equal(owed.length, 3); assert.notEqual(S.event.slot, ev.slot);
 // event board stops when the event ends
-S.cards = {}; S.event.board.coins = 100; FF.hire(S.event.board, 0);
+S.cards = {}; S.event.board.coins = 1e6; FF.hire(S, S.event.board, 0); S.event.board.coins = 0;
 const e2 = S.event; FF.advance(S, 10000, e2.endsAt + 5000); assert.equal(e2.board.earned, 5);
 
 // Which save is further along

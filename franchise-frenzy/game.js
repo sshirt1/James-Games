@@ -18,6 +18,7 @@ let S = readSave(keyFor()) || FF.newGame();
 let dirty = false;
 function save() {
   S.last = Date.now(); S.saved = Date.now(); dirty = true;
+  if (S.event) S.event.score = Math.round(FF.eventScore(S) * 1000) / 1000;
   try { localStorage.setItem(keyFor(), JSON.stringify(S)); } catch (e) { /* private mode */ }
 }
 
@@ -128,7 +129,7 @@ function tileHTML(B, k) {
     <button class="tapzone" data-tap="${k}"><span class="fill" data-f="fill"></span><span class="txt"><span data-f="profit"></span><span data-f="time"></span></span></button>
     <div class="ms"><span data-f="msTxt"></span><span class="meter"><i data-f="msBar"></i></span></div>
     <div class="st-btns"><button class="up" data-buy="${k}" data-f="upBtn"><span data-f="upTxt"></span><small data-f="upCost"></small></button>
-      <button class="hire" data-hire="${k}" data-f="hireBtn">🧢 Coach<small>🪙 ${fmt(FF.coachCost(B.L, k))}</small></button></div>`;
+      <button class="hire" data-hire="${k}" data-f="hireBtn">🧢 Coach<small data-f="hireCost"></small></button></div>`;
 }
 
 function renderTiles(force) {
@@ -164,7 +165,9 @@ function renderTiles(force) {
     f.upCost.textContent = '🪙 ' + fmt(c);
     f.upBtn.disabled = B.coins < c * (1 - 1e-9);
     f.hireBtn.classList.toggle('hidden', st.coach);
-    f.hireBtn.disabled = B.coins < FF.coachCost(B.L, k);
+    const cc = FF.coachCost(B.L, k, mults);
+    f.hireCost.textContent = '🪙 ' + fmt(cc);
+    f.hireBtn.disabled = B.coins < cc;
   });
 }
 
@@ -193,6 +196,11 @@ function taskText(B, task) {
   return ['❓', ''];
 }
 let sideSig = '';
+// Events run on one schedule for everyone: Monday 00:00 → Thursday 12:00 → Monday 00:00 (UTC), shown in local time.
+function whenText(info) {
+  const f = (t) => new Date(t).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+  return `🗓️ ${f(info.startsAt)} → ${f(info.endsAt)}. Same times for everyone.`;
+}
 function renderSide(force) {
   if (view === 'event' && eventOn()) return renderEventSide(force);
   const li = FF.levelInfo(S.level), B = S.main, tasks = li.tasks;
@@ -225,11 +233,13 @@ function renderEventSide(force) {
     sideSig = sig;
     $('side').innerHTML = `<div class="panel">
         <div class="lvhead"><div class="big">${info.def.emoji}</div><div><h2>${esc(info.def.name)}</h2><p>Ends in <span id="evLeft"></span></p></div></div>
-        <p class="away">Earn event coins to win prizes. Win <b>${star.emoji} ${esc(star.name)}</b>, a special star who boosts everything!</p></div>
+        <p class="away">${whenText(info)}</p>
+        <p class="away">Earn event coins to win 30 prizes, including <b>${esc(star.name)}</b> (${esc(star.team)} #${star.num}), a legend who boosts everything!</p>
+        <button class="evlb" data-evlb>🏆 Event leaderboard</button></div>
       <div class="panel tasks"><h3>🎁 Event prizes</h3><div class="tiers">${tp.goals.map((g, i) => {
         const r = FF.eventReward(ev.E, i), got = i < tp.given;
-        return `<div class="tier${got ? ' got' : i === tp.given ? ' next' : ''}"><span class="tn">${got ? '✅' : i + 1}</span><span class="tg">🪙 ${fmt(g)}</span>
-          <span class="tr">💎${r.gems}${r.box ? ' ' + FF.BOXES[r.box].emoji : ''}${r.star ? ' ' + star.emoji + (r.star > 1 ? '×' + r.star : '') : ''}</span>
+        return `<div class="tier${got ? ' got' : i === tp.given ? ' next' : ''}${r.star ? ' startier' : ''}"><span class="tn">${got ? '✅' : i + 1}</span><span class="tg">🪙 ${fmt(g)}</span>
+          <span class="tr">💎${r.gems}${r.box ? ' ' + FF.BOXES[r.box].emoji : ''}${r.star ? ` ⭐${esc(star.name)}${r.star > 1 ? ' ×' + r.star : ''}` : ''}</span>
           ${i === tp.given ? `<span class="meter"><i id="tierMeter"></i></span>` : ''}</div>`;
       }).join('')}</div></div>
       <div class="panel away" id="awayInfo"></div>`;
@@ -298,10 +308,13 @@ function boxesSheet() {
       <button class="btn gold" data-openbox="${kind}" ${S.boxes[kind] > 0 ? '' : 'disabled'}>Open</button></div>`).join('')}
     <p class="soft">Get more boxes from season tasks, winning seasons, events and the 🛒 Shop.</p>`, 'boxes');
 }
+const sportEmoji = (c) => FF.SPORTS[c.sport != null ? c.sport : c.look].emoji;
+function jersey(c) {
+  return `<div class="jwrap"><div class="jersey" style="--jc:${c.color};--ji:${c.ink}"><span>${c.num}</span></div><i>${sportEmoji(c)}</i></div>`;
+}
 function athleteCard(c, extra = '', cls = '', style = '') {
-  const sp = c.sport != null ? FF.SPORTS[c.sport].emoji : '🎉';
-  return `<div class="cardx ${cls}" style="--rc:${FF.RARITY[c.rarity].color};${style}">${extra}<div class="ce">${c.emoji}<span class="sp">${sp}</span></div>
-    <b>${esc(c.name)}</b><small>${esc(c.pos)} · ${FF.RARITY[c.rarity].name}</small>`;
+  return `<div class="cardx ${cls}" style="--rc:${FF.RARITY[c.rarity].color};${style}">${extra}${jersey(c)}
+    <b>${esc(c.name)}</b><small>${esc(c.team)} · ${esc(c.pos)}</small><small class="rar">${FF.RARITY[c.rarity].name}</small>`;
 }
 function openBoxUI(kind) {
   const got = FF.openBox(S, kind); if (!got) return;
@@ -338,7 +351,7 @@ function rosterSheet() {
       const copies = S.cards[c.id] || 0, lv = FF.cardLevel(copies), next = FF.cardCopiesForNext(copies), prev = FF.CARD_LEVELS[lv - 1] || 0;
       if (!copies) {
         const how = c.special ? `Win in ${FF.EVENTS.find((e) => e.id === c.event).name}` : 'Find in boxes';
-        return `<div class="cardx unowned" style="--rc:${FF.RARITY[c.rarity].color}"><div class="ce">❔<span class="sp">${c.sport != null ? FF.SPORTS[c.sport].emoji : '🎉'}</span></div><b>${esc(c.pos)}</b><small>${FF.RARITY[c.rarity].name}</small><small>${how}</small></div>`;
+        return `<div class="cardx unowned" style="--rc:${FF.RARITY[c.rarity].color}"><div class="jwrap"><div class="jersey" style="--jc:#adb5bd;--ji:#fff"><span>?</span></div><i>${sportEmoji(c)}</i></div><b>${esc(c.team)} ${esc(c.pos)}</b><small>${FF.RARITY[c.rarity].name}</small><small>${how}</small></div>`;
       }
       return athleteCard(c, `<span class="tag lv">Lv ${lv}</span>`) + `<small>${boostText(c, lv)}</small>
         <div class="meter"><i style="width:${next ? (copies - prev) / (next - prev) * 100 : 100}%"></i></div><small>${next ? `${copies - prev}/${next - prev} to level ${lv + 1}` : 'MAX'}</small></div>`;
@@ -396,7 +409,27 @@ async function leaderboardSheet() {
       <span class="lv">Level <b>${r.level}</b><small>🧑‍🤝‍🧑 ${r.athletes} · 🎉 ${r.events}</small></span></div>`).join('') : '<p>Nobody yet. Be the first!</p>'}</div>
     <a class="btn grey" href="../stats/" style="display:inline-flex;align-items:center;text-decoration:none">📊 All games' leaderboard</a>`, 'board');
 }
-onAvatars(() => { if (sheetKind === 'board') leaderboardSheet(); if (!playing) updateStart(); });
+// Everyone's prizes in this event (goals are sized to each player's level, so it's fair to compare).
+async function eventBoardSheet() {
+  const ev = S.event, info = FF.eventInfo(ev.slot);
+  sheet(`<h2>${info.def.emoji} ${esc(info.def.name)}</h2><p>⏳ Loading…</p>`, 'evboard');
+  save(); await cloudPush(true);
+  let rows = null, err = '';
+  if (!sb) err = 'The leaderboard isn\'t set up on this site.';
+  else {
+    try { const { data, error } = await sb.rpc('franchise_frenzy_event_leaderboard', { p_slot: ev.slot }); if (error) throw error; rows = data || []; }
+    catch (e) { err = missingFn(e) ? 'The event leaderboard needs a grown-up to run franchise-frenzy/supabase/franchise_frenzy.sql in Supabase again.' : 'Couldn\'t reach the leaderboard. Check the internet.'; }
+  }
+  if (sheetKind !== 'evboard') return;
+  if (err) { sheet(`<h2>${info.def.emoji} ${esc(info.def.name)}</h2><p>${esc(err)}</p>`, 'evboard'); return; }
+  wantAvatars(rows.map((r) => r.id));
+  const me = account.user?.id;
+  sheet(`<h2>${info.def.emoji} ${esc(info.def.name)}</h2><p>Who has won the most prizes this event. Ends in ${fmtTime(info.endsAt - Date.now())}.${account.user ? '' : ' <b>Sign in</b> on the start screen to get on it!'}</p>
+    <div class="lb">${rows.length ? rows.map((r, i) => `<div class="lbrow${r.id === me ? ' me' : ''}"><span class="rk">${['🥇', '🥈', '🥉'][i] || i + 1}</span>
+      <span class="av">${avatarHTML(r.id, '🙂', '100%')}</span><div><b>${esc(r.name)}</b><small>${esc(r.franchise || '')} · level ${r.level}</small></div>
+      <span class="lv"><b>${Math.floor(r.score)}</b> of ${FF.EVENT_TIERS} prizes<small>${Math.round((r.score % 1) * 100)}% to the next</small></span></div>`).join('') : '<p>Nobody yet. Be the first!</p>'}</div>`, 'evboard');
+}
+onAvatars(() => { if (sheetKind === 'evboard') eventBoardSheet(); if (sheetKind === 'board') leaderboardSheet(); if (!playing) updateStart(); });
 
 function howSheet() {
   sheet(`<h2>❓ How to play</h2>
@@ -404,8 +437,8 @@ function howSheet() {
     <div class="shoprow"><span class="se">⬆️</span><div><b>Upgrade</b><small>Spend coins to earn more. Every ⭐ milestone doubles the money. Change how many you buy with the Buy button.</small></div></div>
     <div class="shoprow"><span class="se">🧢</span><div><b>Coaches</b><small>Hire a coach and it runs by itself, even when the game is closed (up to 12 hours).</small></div></div>
     <div class="shoprow"><span class="se">📋</span><div><b>Seasons</b><small>Finish every task to win the season. Your franchise moves to the next sport and, every 5 levels, a bigger league. It never ends!</small></div></div>
-    <div class="shoprow"><span class="se">🧑‍🤝‍🧑</span><div><b>Star athletes</b><small>From 🎁 boxes (a free one every 4 hours). They stay forever, boost a money maker in every level, and count double in their own sport.</small></div></div>
-    <div class="shoprow"><span class="se">🎉</span><div><b>Events</b><small>From level 3 there's always an event (3½ days each) with its own stadium, prizes and a special athlete to win.</small></div></div>
+    <div class="shoprow"><span class="se">🧑‍🤝‍🧑</span><div><b>Star athletes</b><small>Real stars from 🎁 boxes (a free one every 4 hours). They stay forever, boost a money maker in every level, and count double in their own sport. The more they boost a money maker, the more its coach costs.</small></div></div>
+    <div class="shoprow"><span class="se">🎉</span><div><b>Events</b><small>From level 3 there's always an event, 3½ days each on the same schedule for everyone, with its own stadium, 30 prizes, a legend to win, and its own leaderboard.</small></div></div>
     <div class="shoprow"><span class="se">📣</span><div><b>Hype</b><small>Double money for 1 hour, every 4 hours. No ads, ever.</small></div></div>
     <div class="shoprow"><span class="se">🔑</span><div><b>Sign in</b><small>Save your franchise to your family account, play on any device, and get on the 🏆 leaderboard.</small></div></div>
     <p>The first levels are quick. Later ones take days, so check in often! 🏆</p>
@@ -427,12 +460,13 @@ document.addEventListener('click', async (e) => {
   const d = b.dataset, B = board();
   if (d.tap != null) { if (FF.tap(B, +d.tap)) renderTiles(); return; }
   if (d.buy != null) { if (FF.buy(S, B, +d.buy)) { renderTiles(); renderSide(); renderTop(); } return; }
-  if (d.hire != null) { if (FF.hire(B, +d.hire)) { toast('🧢 Coach hired! It runs by itself now.'); save(); renderTiles(); renderSide(); renderTop(); } return; }
+  if (d.hire != null) { if (FF.hire(S, B, +d.hire)) { toast('🧢 Coach hired! It runs by itself now.'); save(); renderTiles(); renderSide(); renderTop(); } return; }
   if (d.open != null) { if (FF.buy(S, B, +d.open, 1)) { toast(`🎉 ${FF.stationInfo(B, +d.open).name} is open!`); save(); renderTiles(true); renderSide(); renderTop(); } return; }
   if (d.claim != null) { claim(+d.claim); return; }
   if (d.task != null) { pointAt(FF.tasksFor(S.level)[+d.task]); return; }
   if (d.win != null) { winSeason(); return; }
   if (d.franchise != null) { franchiseSheet(); return; }
+  if (d.evlb != null) { eventBoardSheet(); return; }
   if (d.rename != null) { renameSheet(false); return; }
   if (d.dice != null) { $('fCity').value = FF.CITIES[Math.floor(Math.random() * FF.CITIES.length)]; $('fMascot').value = FF.MASCOTS[Math.floor(Math.random() * FF.MASCOTS.length)]; return; }
   if (d.namedone != null) {
@@ -551,7 +585,7 @@ function checkEvents() {
   const got = FF.grantEventTiers(S);
   if (got.length) {
     const last = got[got.length - 1].reward, star = FF.CARD['ev-' + S.event.id];
-    toast(`🎉 Event prize! +💎${got.reduce((a, g) => a + g.reward.gems, 0)}` + (got.some((g) => g.reward.box) ? ' 🎁' : '') + (got.some((g) => g.reward.star) ? ` and ${star.emoji} ${star.name}!` : ''));
+    toast(`🎉 Event prize! +💎${got.reduce((a, g) => a + g.reward.gems, 0)}` + (got.some((g) => g.reward.box) ? ' 🎁' : '') + (got.some((g) => g.reward.star) ? ` and ⭐ ${star.name}!` : ''));
     save(); if (playing) { renderSide(true); renderTabs(); renderTop(); }
     void last;
   }
