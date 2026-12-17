@@ -10,6 +10,7 @@ import { Media } from '../pinochle/js/media.js';
 // Host tools: a turn time limit and the 👥 players panel (shared by the online games).
 import { HostTools, TurnClock, TURN_TIMES, TURN_DEFAULT, okTurnTime } from '../pinochle/js/hosttools.js';
 
+import { usageGame } from '../pinochle/js/usage.js';
 const KEY = 'chinesePatience.v1', ONLINE_KEY = 'chinesePatience.online.v1', SETUP_KEY = 'chinesePatience.setup';
 const DONE_KEY = 'chinesePatience.reported', PENDING_KEY = 'chinesePatience.pendingReports';
 const NAME_KEY = 'chinesePatience.name', TOKEN_KEY = 'chinesePatience.token';
@@ -701,7 +702,7 @@ function landedAt(key) {
 }
 let popped = -1;
 
-function render() { renderMain(); renderMedia(); renderHostTools(); }
+function render() { renderMain(); renderMedia(); renderHostTools(); usageGame(S?.id, NET.mode === 'client' ? 'join' : 'start'); } // the usageGame call counts this game once for the 📈 Usage page
 function renderMain() {
   renderHeader();
   if (!S) {

@@ -9,6 +9,7 @@ import { avatarHTML, wantAvatars, onAvatars, openAvatarBuilder } from '../pinoch
 import { Media } from '../pinochle/js/media.js';
 // Host tools: a turn time limit and the 👥 players panel (shared by the online games).
 import { HostTools, TurnClock, TURN_TIMES, TURN_DEFAULT, okTurnTime } from '../pinochle/js/hosttools.js';
+import { usageStart } from '../pinochle/js/usage.js';
 
 const C = window.CTF;
 const KEY = 'captureFlag.v1', NAME_KEY = 'captureFlag.name', OPTS_KEY = 'captureFlag.opts';
@@ -68,6 +69,7 @@ function newGame(seats, mode, size, extra = {}) {
   G = Object.assign({ role: 'local', st: s, me: 0, local: [0], draft: {}, sel: null, pick: null, timers: [0, 0], shown: new Set() }, extra);
   for (const seat of G.local) G.draft[seat] = draftFrom(C.smartLayout(s.size));
   ui = null;
+  usageStart(); // for the 📈 Usage page
   changed();
 }
 
@@ -857,6 +859,7 @@ function hostStart() {
   clearTimers();
   const s = C.newMatch({ mode: L.mode, size: L.size, memory: !!L.memory, seats: L.seats.map((p) => ({ name: p.name, kind: p.kind, level: L.level, userId: p.userId || null, peerId: p.peerId || null, cam: !!p.cam, mic: !!p.mic })) });
   for (const c of [setupClock, ...boardClocks]) c.reset();
+  usageStart();
   G = { role: 'host', turnTime: L.turnTime || 0, st: s, me: NET.mySeat, local: [NET.mySeat], draft: { [NET.mySeat]: draftFrom(C.smartLayout(s.size)) }, sel: null, pick: null, timers: [0, 0], shown: new Set() };
   ui = null;
   changed();
@@ -895,11 +898,12 @@ function clientOnMessage(msg) {
     NET.mySeat = msg.seat;
     { const c = msg.clocks || {}, at = (ms) => (ms ? Date.now() + ms : 0); clockEnds = { setup: at(c.setup), boards: (c.boards || [0, 0]).map(at) }; }
     if (!G || G.role !== 'client' || G.view.boards.length !== msg.v.boards.length) {
+      usageStart('join');
       G = { role: 'client', view: msg.v, me: msg.seat, local: [msg.seat], draft: { [msg.seat]: draftFrom(C.smartLayout(msg.v.size)) }, sel: null, pick: null, timers: [0, 0], shown: new Set() };
       if (msg.v.phase === 'play') markShown();
       if (ui === 'lobby') ui = null;
     } else {
-      if (G.view.phase === 'over' && msg.v.phase !== 'over') { G.overSeen = false; lastReport = ''; G.draft[msg.seat] = draftFrom(C.smartLayout(msg.v.size)); }
+      if (G.view.phase === 'over' && msg.v.phase !== 'over') { usageStart('join'); G.overSeen = false; lastReport = ''; G.draft[msg.seat] = draftFrom(C.smartLayout(msg.v.size)); }
       G.view = msg.v; G.me = msg.seat;
     }
     if (ui === 'lobby') ui = null;

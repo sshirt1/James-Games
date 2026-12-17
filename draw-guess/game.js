@@ -16,6 +16,7 @@ import { account, signIn, signOut, verify, supabaseClient as sb } from '../pinoc
 import { avatarHTML, wantAvatars, onAvatars, openAvatarBuilder } from '../pinochle/js/avatar.js';
 import { Media } from '../pinochle/js/media.js';
 
+import { usageGame } from '../pinochle/js/usage.js';
 const E = window.DrawGuessEngine;
 const WORDS = window.DrawGuessWords;
 const ONLINE_KEY = 'drawGuess.online.v1', CFG_KEY = 'drawGuess.setup', TOOL_KEY = 'drawGuess.tool';
@@ -814,6 +815,7 @@ function toast(t) { const el = $('toast'); el.textContent = t; el.classList.add(
 function paint(el, html, key = html) { if (!el || el._key === key) return; el._key = key; el.innerHTML = html; }
 
 function render() {
+  usageGame(V?.id, NET.mode === 'client' ? 'join' : 'start'); // counts this game once for the 📈 Usage page
   if (V) wantAvatars(V.players.map((p) => p.userId));
   renderTop();
   renderPlayers();

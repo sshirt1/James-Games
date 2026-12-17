@@ -11,6 +11,7 @@ import { Media } from '../pinochle/js/media.js';
 // Host tools: the 👥 players panel and the countdown pill (shared by the online games).
 import { HostTools } from '../pinochle/js/hosttools.js';
 
+import { usageGame } from '../pinochle/js/usage.js';
 const E = window.LetterListsEngine;
 const PACKS = window.LL_PACKS;
 const LOCAL_KEY = 'letterLists.local.v1', ONLINE_KEY = 'letterLists.online.v1', CFG_KEY = 'letterLists.setup', BOTS_KEY = 'letterLists.bots';
@@ -718,6 +719,7 @@ let toastTimer = 0;
 function toast(t) { const el = $('toast'); el.textContent = t; el.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('show'), 3500); }
 
 function render() {
+  usageGame(S?.id, NET.mode === 'client' ? 'join' : 'start'); // counts this game once for the 📈 Usage page
   renderTop();
   renderBar();
   renderPlayers();

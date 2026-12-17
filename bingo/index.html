@@ -292,5 +292,7 @@ body.dropping::after{content:"📂 Drop the file to load your board";position:fi
   // The site's offline helper (../sw.js), also when Bingo is opened straight from a link: it keeps files up to date after an update.
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('../sw.js').catch(() => {});
 </script>
+<!-- counts a visit for the site owner's 📈 Usage page (no names; see pinochle/js/usage.js) -->
+<script type="module" src="../pinochle/js/usage.js"></script>
 </body>
 </html>

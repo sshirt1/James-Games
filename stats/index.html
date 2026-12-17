@@ -119,6 +119,7 @@ footer{text-align:center;opacity:.6;font-size:14px;margin-top:30px}
   </header>
   <p class="note">Card &amp; board games and Dogdoku played while signed in. Computer players don't count.</p>
   <div id="out"><div class="msg">⏳ Loading…</div></div>
+  <p id="ownerLink" hidden style="text-align:center;margin-top:24px"><a class="btn" href="usage.html">📈 Usage</a></p>
   <footer id="foot"></footer>
 </div>
 
@@ -370,7 +371,15 @@ $('myAv').onclick = async () => { if (await openAvatarBuilder()) { renderMe(); i
 onAvatars(() => { renderMe(); if (players.length) render(); });
 renderMe();
 verify().then(renderMe).catch(() => {});
+// the site owner (see stats/supabase/usage.sql) also gets a button to the 📈 Usage page
+verify().then(async () => {
+  if (!account.user || !sb) return;
+  const { data } = await sb.rpc('jg_am_owner');
+  if (data === true) $('ownerLink').hidden = false;
+}).catch(() => {});
 load();
 </script>
+<!-- counts a visit for the site owner's 📈 Usage page (no names; see pinochle/js/usage.js) -->
+<script type="module" src="../pinochle/js/usage.js"></script>
 </body>
 </html>

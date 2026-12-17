@@ -8,6 +8,7 @@ import { account, signIn, signOut, verify, supabaseClient as sb } from '../pinoc
 import { avatarHTML, wantAvatars, onAvatars, openAvatarBuilder } from '../pinochle/js/avatar.js';
 import { Media } from '../pinochle/js/media.js';
 
+import { usageGame } from '../pinochle/js/usage.js';
 const E = window.FamilyGameEngine;
 const ONLINE_KEY = 'familyGame.online.v1', CFG_KEY = 'familyGame.setup', NAME_KEY = 'familyGame.name', TOKEN_KEY = 'familyGame.token';
 const DONE_KEY = 'familyGame.reported', PENDING_KEY = 'familyGame.pendingReports';
@@ -618,6 +619,7 @@ let toastTimer = 0;
 function toast(t) { const el = $('toast'); el.textContent = t; el.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('show'), 3500); }
 
 function render() {
+  usageGame(S?.id, NET.mode === 'client' ? 'join' : 'start'); // counts this game once for the 📈 Usage page
   syncDraft();
   const g = G();
   renderTop(g);

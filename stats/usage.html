@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#1b2a4a">
+<meta name="robots" content="noindex">
+<title>Usage · James Games</title>
+<meta name="claude:search" content="Usage is the James Games site owner's private page (stats/usage.html): how many people (devices) visited today, in the last 7 and 30 days and all time, how many were signed in, a day-by-day chart of people and games started over the last 30 days, and a table per game of page opens, games started and online joins. It only shows numbers to accounts listed as owners (stats/supabase/usage.sql, jg_make_owner); counts come from pinochle/js/usage.js, which every page loads, and use a made-up device number, never names.">
+<link rel="icon" href="../icon-512.png">
+<link rel="apple-touch-icon" href="../icon-512.png">
+<style>
+:root{--bg:#1b2a4a;--ink:#fff;--card:#fff;--dark:#1b2a4a;--soft:#4a5878;--bar:#257de0;--grid:#e4e8f1}
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%}
+body{background:radial-gradient(circle at 20% 0%,#3b4f8c 0,transparent 55%),radial-gradient(circle at 100% 100%,#7b3f8c 0,transparent 50%),var(--bg);
+  color:var(--ink);font:18px/1.4 ui-rounded,"SF Pro Rounded",system-ui,-apple-system,sans-serif;-webkit-tap-highlight-color:transparent;
+  padding:max(18px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(24px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
+.wrap{max-width:1140px;margin:0 auto}
+header{display:flex;align-items:center;gap:12px;margin-bottom:10px}
+header h1{flex:1;margin:0;text-align:center;font-size:clamp(30px,6vw,52px);font-weight:800;line-height:1.05}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-width:64px;min-height:64px;padding:0 16px;border:0;border-radius:20px;
+  background:rgba(255,255,255,.16);color:#fff;font:inherit;font-size:20px;font-weight:800;text-decoration:none;cursor:pointer}
+.btn:active{transform:scale(.95)}
+.btn .big{font-size:30px}
+.note{text-align:center;opacity:.8;margin:0 0 20px;font-size:16px}
+h2{margin:26px 0 12px;font-size:clamp(22px,4vw,30px)}
+.msg{background:rgba(255,255,255,.12);border-radius:20px;padding:18px;text-align:center;font-size:19px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:14px}
+.tile{background:var(--card);color:var(--dark);border-radius:22px;padding:14px;text-align:center;box-shadow:0 6px 0 rgba(0,0,0,.22)}
+.tile .big{font-size:40px;font-weight:800;line-height:1.1}
+.tile .lab{font-size:15px;color:var(--soft);font-weight:700}
+.card{background:var(--card);color:var(--dark);border-radius:24px;padding:16px 18px 12px;box-shadow:0 8px 0 rgba(0,0,0,.22)}
+.charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px}
+.card h3{margin:0 0 2px;font-size:20px}
+.card .sub{font-size:14px;color:var(--soft);margin:0 0 10px}
+/* bar chart: thin bars on a light grid, one hue, tooltip on hover/tap */
+.chart{position:relative;height:180px;display:flex;align-items:flex-end;gap:2px;border-bottom:2px solid var(--grid);
+  background:linear-gradient(var(--grid) 1px,transparent 1px) 0 0/100% 25%}
+.chart .col{flex:1;height:100%;display:flex;align-items:flex-end;cursor:pointer;min-width:0}
+.chart .col i{display:block;width:100%;background:var(--bar);border-radius:4px 4px 0 0;min-height:0}
+.chart .col:hover i,.chart .col.on i{background:#1b64be}
+.chart .max{position:absolute;left:4px;top:-2px;font-size:12px;color:var(--soft);background:#fff;padding:0 4px;border-radius:4px}
+.axis{display:flex;justify-content:space-between;font-size:12px;color:var(--soft);margin-top:4px}
+.tip{position:absolute;pointer-events:none;background:var(--dark);color:#fff;font-size:14px;font-weight:700;padding:6px 10px;border-radius:10px;white-space:nowrap;transform:translate(-50%,-110%);z-index:2}
+.tip[hidden]{display:none}
+table{width:100%;border-collapse:collapse;background:var(--card);color:var(--dark);border-radius:24px;overflow:hidden;box-shadow:0 8px 0 rgba(0,0,0,.22)}
+th,td{padding:12px 10px;text-align:center;border-top:2px solid #eef1f7;font-size:18px}
+th{background:#eef1f7;color:var(--soft);font-size:14px;font-weight:800}
+td:first-child,th:first-child{text-align:left;padding-left:16px}
+td .g{font-weight:800}
+td.z{color:#b0b8c9}
+.tablewrap{overflow-x:auto;border-radius:24px}
+footer{text-align:center;opacity:.6;font-size:14px;margin-top:30px}
+@media (max-width:640px){
+  header{gap:8px} header h1{font-size:28px}
+  .btn{min-width:52px;min-height:52px;padding:0 10px} .btn .big{font-size:24px}
+  th,td{padding:10px 6px;font-size:16px} th{font-size:12px}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <a class="btn" href="../" aria-label="All games"><span class="big">🏠</span></a>
+    <h1>📈 Usage</h1>
+    <a class="btn" href="./" aria-label="Leaderboard"><span class="big">🏆</span></a>
+    <button class="btn" id="refresh" aria-label="Refresh"><span class="big">🔄</span></button>
+  </header>
+  <p class="note">Just for the site owner. A “person” is one device (iPad, phone or computer). No names are recorded.</p>
+  <div id="out"><div class="msg">⏳ Loading…</div></div>
+  <footer>Counts come from every page of the site (see pinochle/js/usage.js).</footer>
+</div>
+
+<script src="../pinochle/vendor/supabase.js"></script>
+<script type="module">
+import { account, supabaseClient as sb, verify } from '../pinochle/js/account.js';
+
+// Folder → how the game shows here (same names as the home page).
+const NAMES = {
+  home: ['🏠', 'Home page'], stats: ['🏆', 'Leaderboard'],
+  bingo: ['🎱', 'Bingo'], 'island-builders': ['🏝️', 'Island Builders'], 'pocket-pet': ['🐣', 'Pocket Pet'], 'draw-guess': ['🎨', 'Draw & Guess'],
+  dogdoku: ['🐶', 'Dogdoku'], 'two-truths': ['🤥', 'Two Truths & a Lie'], 'family-game': ['👨‍👩‍👧‍👦', 'The Family Game'], 'letter-lists': ['📝', 'Letter Lists'],
+  'capture-the-flag': ['🚩', 'Capture the Flag'], 'mind-match': ['🧠', 'Mind Match'], 'chinese-patience': ['🐉', 'Chinese Patience'], casino: ['♦️', 'Casino'],
+  yaniv: ['🃏', 'Yaniv'], pinochle: ['🂭', 'Pinochle'], 'tile-tycoon': ['🏢', 'Tile Tycoon'], dominoes: ['🁫', 'Domino Rally'], 'charge-rush': ['🔋', 'Charge Rush'],
+};
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const n = (v) => Number(v) || 0;
+const nameOf = (g) => (NAMES[g] ? `${NAMES[g][0]} ${NAMES[g][1]}` : esc(g));
+const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+const dayLabel = (d) => new Date(d + 'T12:00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+
+async function load() {
+  $('out').innerHTML = '<div class="msg">⏳ Loading…</div>';
+  if (!sb) { $('out').innerHTML = '<div class="msg">😕 The family account system didn’t load. Check the internet and tap 🔄.</div>'; return; }
+  if (!account.user) { $('out').innerHTML = '<div class="msg">🔑 Sign in as the site owner (in any game, with your name and PIN), then come back here.</div>'; return; }
+  const { data, error } = await sb.rpc('jg_usage_summary', { p_tz: tz });
+  if (error) {
+    const m = error.message || '';
+    $('out').innerHTML = /not_owner/.test(m)
+      ? '<div class="msg">🙈 This page is just for the site owner.</div>'
+      : /jg_usage_summary|schema cache|does not exist/i.test(m)
+        ? '<div class="msg">🛠️ Usage counting isn’t switched on yet. A grown-up needs to run <b>stats/supabase/usage.sql</b> in Supabase, then <b>select jg_make_owner(\'Your name\');</b></div>'
+        : /JWT|token|auth/i.test(m) ? '<div class="msg">🔑 Your sign-in ran out. Sign in again in any game, then tap 🔄.</div>'
+          : '<div class="msg">📡 Couldn’t load the numbers. Check the internet and tap 🔄.</div>';
+    return;
+  }
+  render(data);
+}
+
+// One single-series bar chart. Each bar shows its day and value on hover or tap.
+function bars(days, key, label) {
+  const max = Math.max(1, ...days.map((d) => n(d[key])));
+  const cols = days.map((d, i) => `<div class="col" data-i="${i}" data-tip="${esc(dayLabel(d.day))}: ${n(d[key])} ${label}" aria-label="${esc(dayLabel(d.day))}: ${n(d[key])} ${label}">
+    <i style="height:${(100 * n(d[key])) / max}%"></i></div>`).join('');
+  return `<div class="chart" role="img">${cols}<span class="max">${max}</span><div class="tip" hidden></div></div>
+    <div class="axis"><span>${esc(dayLabel(days[0].day))}</span><span>${esc(dayLabel(days[Math.floor(days.length / 2)].day))}</span><span>Today</span></div>`;
+}
+
+function render(d) {
+  const p = d.people || {}, days = d.days || [], games = d.games || [];
+  const tile = (big, lab) => `<div class="tile"><div class="big">${big}</div><div class="lab">${lab}</div></div>`;
+  const since = d.since ? new Date(d.since).toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' }) : null;
+  if (!since) { $('out').innerHTML = '<div class="msg">✅ Counting is on. Nothing has been counted yet: open a game or two, then tap 🔄.</div>'; return; }
+  const cell = (v) => `<td class="${n(v) ? '' : 'z'}">${n(v)}</td>`;
+  const rows = games.map((g) => `<tr><td><span class="g">${nameOf(g.game)}</span></td>${cell(g.peopleWeek)}${cell(g.opensWeek)}${cell(g.startsWeek)}${cell(g.joinsWeek)}${cell(g.startsAll)}${cell(g.joinsAll)}</tr>`).join('');
+  $('out').innerHTML = `
+    <h2>🙂 People</h2>
+    <div class="tiles">${tile(n(p.today), 'today')}${tile(n(p.week), 'last 7 days')}${tile(n(p.month), 'last 30 days')}${tile(n(p.all), 'since ' + esc(since))}${tile(n(p.signedWeek), 'signed in, last 7 days')}</div>
+    <h2>📅 Last 30 days</h2>
+    <div class="charts">
+      <div class="card"><h3>People each day</h3><p class="sub">Different devices that opened the site</p>${bars(days, 'people', 'people')}</div>
+      <div class="card"><h3>Games played each day</h3><p class="sub">Games started, plus people joining online games</p>${bars(days, 'starts', 'games')}</div>
+    </div>
+    <h2>🎲 By game</h2>
+    <div class="tablewrap"><table>
+      <thead><tr><th>Game</th><th>People<br>7 days</th><th>Opened<br>7 days</th><th>Games started<br>7 days</th><th>Joined online<br>7 days</th><th>Games started<br>all time</th><th>Joined online<br>all time</th></tr></thead>
+      <tbody>${rows}</tbody></table></div>
+    <p class="note" style="margin-top:12px">“Games started” counts each game once, on the device that ran it (offline, or the host). “Joined online” counts the other people in online games. Opened = the game’s page was opened (once per device every 30 minutes).</p>`;
+}
+
+// tooltips: hover on a computer, tap on an iPad
+$('out').addEventListener('pointerover', (e) => tip(e.target.closest('.col')));
+$('out').addEventListener('click', (e) => tip(e.target.closest('.col')));
+function tip(col) {
+  document.querySelectorAll('.chart .col.on').forEach((c) => c.classList.remove('on'));
+  document.querySelectorAll('.chart .tip').forEach((t) => { t.hidden = true; });
+  if (!col) return;
+  const chart = col.parentElement, t = chart.querySelector('.tip');
+  col.classList.add('on');
+  t.textContent = col.dataset.tip;
+  const bar = col.firstElementChild;
+  t.style.left = Math.min(Math.max(col.offsetLeft + col.offsetWidth / 2, 60), chart.clientWidth - 60) + 'px';
+  t.style.top = (chart.clientHeight - bar.offsetHeight) + 'px';
+  t.hidden = false;
+}
+$('out').addEventListener('pointerleave', () => tip(null));
+
+$('refresh').onclick = load;
+verify().then(load).catch(load);
+</script>
+<script type="module" src="../pinochle/js/usage.js"></script>
+</body>
+</html>

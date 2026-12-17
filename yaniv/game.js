@@ -10,6 +10,7 @@ import { Media } from '../pinochle/js/media.js';
 // Host tools: a turn time limit and the 👥 players panel (shared by the online games).
 import { HostTools, TurnClock, TURN_TIMES, TURN_DEFAULT, okTurnTime } from '../pinochle/js/hosttools.js';
 
+import { usageGame } from '../pinochle/js/usage.js';
 const KEY = 'yaniv.v1', ONLINE_KEY = 'yaniv.online.v1', SETUP_KEY = 'yaniv.setup';
 const DONE_KEY = 'yaniv.reported', PENDING_KEY = 'yaniv.pendingReports';
 const NAME_KEY = 'yaniv.name', TOKEN_KEY = 'yaniv.token';
@@ -656,7 +657,7 @@ function sizeCards() {
   document.documentElement.style.setProperty('--cw', cw + 'px');
 }
 
-function render() { renderMain(); renderMedia(); renderHostTools(); }
+function render() { renderMain(); renderMedia(); renderHostTools(); usageGame(S?.id, NET.mode === 'client' ? 'join' : 'start'); } // the usageGame call counts this game once for the 📈 Usage page
 function renderMain() {
   renderHeader();
   if (!S) {

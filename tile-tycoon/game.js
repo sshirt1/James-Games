@@ -9,6 +9,7 @@ import { avatarHTML, wantAvatars, onAvatars, openAvatarBuilder } from '../pinoch
 // Host tools: a turn time limit and the 👥 players panel (shared by the online games).
 import { HostTools, TurnClock, TURN_TIMES, TURN_DEFAULT, okTurnTime } from '../pinochle/js/hosttools.js';
 
+import { usageGame } from '../pinochle/js/usage.js';
 const KEY = 'tileTycoon.v1', ONLINE_KEY = 'tileTycoon.online.v1', SETUP_KEY = 'tileTycoon.solo';
 const DONE_KEY = 'tileTycoon.reported', PENDING_KEY = 'tileTycoon.pendingReports';
 const FAST_KEY = 'tileTycoon.fast', NAME_KEY = 'tileTycoon.name', TOKEN_KEY = 'tileTycoon.token', HANDVIEW_KEY = 'tileTycoon.handView';
@@ -681,7 +682,7 @@ function sharesHTML(p, k) {
   return sh || '<span style="opacity:.6">no shares</span>';
 }
 
-function render() { renderMain(); renderCams(); renderHostTools(); }
+function render() { renderMain(); renderCams(); renderHostTools(); usageGame(S?.id, NET.mode === 'client' ? 'join' : 'start'); } // the usageGame call counts this game once for the 📈 Usage page
 function renderMain() {
   sizeBoard(); renderHeader();
   if (!S) { for (const id of ['board', 'players', 'companies', 'log', 'hand', 'actions', 'msg', 'mine', 'turnBox']) $(id).innerHTML = ''; renderModal(); return; }

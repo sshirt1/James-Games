@@ -8,6 +8,7 @@ import { Media } from './media.js';
 import { coach, mulberry32, TUTORIAL_SEED, TUTORIAL_DEALER } from './tutorial.js';
 import { account, signIn, signOut, verify, reportGame, renderStats } from './account.js';
 import { avatarHTML, wantAvatars, onAvatars, openAvatarBuilder } from './avatar.js';
+import { usageGame } from './usage.js';
 // Host tools: a turn time limit and the 👥 players panel (shared with the other online games).
 import { HostTools, TurnClock, TURN_TIMES, TURN_DEFAULT, okTurnTime } from './hosttools.js';
 
@@ -360,6 +361,7 @@ function hostChanged() {
     app.net.broadcast((seat) => ({ t: 'state', seat, view: g.view(seat), roster: app.roster, watchers, code: app.code, clocks }));
   }
   app.view = g.view(app.seat);
+  usageGame(app.view?.gameId, 'start'); // counts each game once for the 📈 Usage page
   render();
 }
 
@@ -394,6 +396,7 @@ function clientOnMessage(msg) {
       app.seat = msg.seat; break;
     case 'state':
       app.seat = msg.seat; app.view = msg.view; app.roster = msg.roster; app.watchers = msg.watchers || []; app.code = msg.code;
+      usageGame(app.view?.gameId, 'join');
       { const c = msg.clocks || {}, at = (ms) => (ms ? Date.now() + ms : 0); clockEnds = { move: at(c.move), ready: at(c.ready) }; }
       render();
       break;

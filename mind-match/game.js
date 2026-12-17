@@ -9,6 +9,7 @@ import { Media } from '../pinochle/js/media.js';
 // Host tools: the 👥 players panel and the countdown pill (shared by the online games).
 import { HostTools } from '../pinochle/js/hosttools.js';
 
+import { usageGame } from '../pinochle/js/usage.js';
 const E = window.MindMatchEngine;
 const CARDS = window.MM_CARDS;
 const CARD = new Map(CARDS.map((c) => [c.id, c]));
@@ -696,6 +697,7 @@ function sizeCards() {
 }
 
 function render() {
+  usageGame(S?.id, NET.mode === 'client' ? 'join' : 'start'); // counts this game once for the 📈 Usage page
   sizeCards();
   renderTop();
   renderBoard();

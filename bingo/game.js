@@ -12,6 +12,7 @@ import { readSheets, templateXlsx } from './sheets.js';
 import { account, signIn, signOut, verify, supabaseClient as sb } from '../pinochle/js/account.js';
 import { avatarHTML, wantAvatars, onAvatars, openAvatarBuilder } from '../pinochle/js/avatar.js';
 import { Media } from '../pinochle/js/media.js';
+import { usageGame } from '../pinochle/js/usage.js';
 
 const q = new URLSearchParams(location.search);
 // Supabase's free plan allows 200 connections at once; leave a few for the host, a backup and big screens.
@@ -678,6 +679,8 @@ function render() {
   renderBar();
   renderModal();
   renderMedia();
+  // counts each round once for the 📈 Usage page (every device sees the round's seed)
+  if (rd()?.seed) usageGame('bingo-' + rd().seed, isHost() ? 'start' : 'join');
 }
 
 function renderTop() {

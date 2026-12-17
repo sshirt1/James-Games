@@ -8,6 +8,7 @@ import { avatarHTML, wantAvatars, onAvatars, openAvatarBuilder } from '../pinoch
 import { Media } from '../pinochle/js/media.js';
 import { HostTools, TurnClock, TURN_TIMES, TURN_DEFAULT, okTurnTime } from '../pinochle/js/hosttools.js';
 
+import { usageGame } from '../pinochle/js/usage.js';
 const { RES, RES_EMOJI, COST, CARDS } = IB;
 const KEY = 'islandBuilders.v1', ONLINE_KEY = 'islandBuilders.online.v1', SETUP_KEY = 'islandBuilders.setup';
 const NAME_KEY = 'islandBuilders.name', TOKEN_KEY = 'islandBuilders.token';
@@ -1306,6 +1307,7 @@ function layout() {
   $('main').classList.toggle('port', port);
 }
 function render() {
+  usageGame(S?.id, NET.mode === 'client' ? 'join' : 'start'); // counts this game once for the 📈 Usage page
   layout();
   const k = currentModal();
   modalShown = !!k;

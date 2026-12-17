@@ -39,6 +39,11 @@ So nobody gets stuck waiting, every online game gives the host time limits in th
 ## Favorites
 Tapping the ☆ on a game tile on the home page pins it to a **⭐ My Favorites** section at the top; the other games stay in their sections (A–Z). Favorites are saved on that device (`jamesGames.favorites` in localStorage), so no sign-in is needed.
 
+## Usage stats (owner only)
+Every page loads [`pinochle/js/usage.js`](pinochle/js/usage.js), which counts page opens and games started into Supabase. It sends no names, emails or IP addresses, only a random device number kept in the browser and whether someone is signed in. It doesn't count anything on `localhost`. The site owner sees the numbers on **📈 Usage** (`stats/usage.html`; the button shows at the bottom of the Leaderboard only for owners): people (devices) today, this week, this month and all time, a 30-day chart, and opens, games started and online joins for each game.
+
+To switch it on, run [`stats/supabase/usage.sql`](stats/supabase/usage.sql) once in the Supabase SQL Editor, then `select jg_make_owner('James');` (your Leaderboard name). Only the dashboard can make owners; the website can't.
+
 ## Adding a new game
 See [`CLAUDE.md`](CLAUDE.md). In short: make a new folder with an `index.html` and a `thumb.jpg`, add a 🏠 link back to `../`, and add one entry to the `GAMES` list in the root `index.html`.
 

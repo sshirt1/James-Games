@@ -9,6 +9,7 @@ import { Media } from '../pinochle/js/media.js';
 // Host tools: a turn time limit and the 👥 players panel (shared by the online games).
 import { HostTools, TurnClock, TURN_TIMES, TURN_DEFAULT, okTurnTime } from '../pinochle/js/hosttools.js';
 
+import { usageGame } from '../pinochle/js/usage.js';
 const E = window.CasinoEngine;
 const KEY = 'casino.v1', ONLINE_KEY = 'casino.online.v1', SETUP_KEY = 'casino.setup';
 const DONE_KEY = 'casino.reported', PENDING_KEY = 'casino.pendingReports', NAME_KEY = 'casino.name', TOKEN_KEY = 'casino.token';
@@ -613,6 +614,7 @@ function sizeCards() {
 }
 
 function render() {
+  usageGame(S?.id, NET.mode === 'client' ? 'join' : 'start'); // counts this game once for the 📈 Usage page
   sizeCards();
   renderTop();
   renderTable();
