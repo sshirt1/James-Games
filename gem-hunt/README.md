@@ -2,8 +2,8 @@
 
 The rarest answer wins! A family word game for 1–8 players. Play alone for a best score, against the computer on one device, or online with the family, each person on their own device.
 
-- **A round:** one question shows (Name a fruit, Name a sea animal, Name something about Hanukkah…). Before the timer runs out (20 s, 30 s, 45 s or 1 min), everyone types **one** answer and taps **✅ Done**. When everyone is done, time's up.
-- **Scoring:** the game knows about 3,500 answers to 63 questions (`prompts.js`), sorted into 4 levels by how few people would think of them:
+- **A round:** one question shows (Name a fruit, Name a sea animal, Name something in a bedroom…). Before the timer runs out (20 s, 30 s, 45 s or 1 min), everyone types **one** answer and taps **✅ Done**. When everyone is done, time's up.
+- **Scoring:** the game knows about 17,000 answers to 101 questions (`prompts.js`, more questions in `prompts-new.js` and more answers in `prompts-more.js`), sorted into 4 levels by how few people would think of them:
 
   | Level | Points | Example (Name a fruit) |
   |---|---|---|
@@ -12,12 +12,13 @@ The rarest answer wins! A family word game for 1–8 players. Play alone for a b
   | 💎 Gem | 4 | Papaya |
   | 👑 Treasure | 8 | Durian |
 
-  Close misspellings count (duriann → ✨ Durian), and so do plurals and other spellings (Hippo / Hippopotamus).
+  Close misspellings count (duriann → ✨ Durian), and so do plurals, other spellings (Hippo / Hippopotamus) and extra words in front (a pair of socks → Socks, fuzzy slippers → Slippers).
 - **Answers the game doesn't know** go to a vote: everyone else taps 👍 or 👎 (a tie counts; alone, you decide). If it counts, it's a 💎 Gem. The host (or the player, on one device) can flip any answer with 🔄.
 - **👯 Copycats** (host's choice, on to start): if two people say the same thing, it wasn't so rare after all, and each drops one level.
 - **After each round** the game shows rare answers nobody said, so everyone learns a few.
 - **The end:** after 5, 7 or 10 questions. Most points wins; ties share the win. Your best score is kept on the device (alone and against others separately).
-- **Question packs** the host turns on or off: 🧒 Easy (fruits, pets, zoo animals, toys, ice cream flavors, things in a classroom…), 🧠 Harder (countries, US states, cities, famous people from history, chemical elements, board games…) and 🕎 Holidays (Hanukkah, Passover, Purim, Shabbat, the High Holidays, Sukkot, Christmas, Halloween).
+- **Question packs** the host turns on or off: 🧒 Easy (fruits, pets, toys, things in a bedroom, something yellow, a snack, camping…), 🙂 Medium (countries, US states, Disney movies, dog breeds, trees, cheeses, video games, board games…) and 🧠 Hard (capital cities, rivers, languages, US presidents, artists, myths, gems and minerals, chemical elements…).
+- **New questions each game:** each device remembers the last 200 questions it asked and picks other ones first.
 - **👶 Easy mode** (each player's own switch, kept on their device): 4 answers to tap instead of typing, one from each level. Which is the treasure?
 - **Computers:** 0–7, each Easy, Medium or Hard. Easy ones mostly say common answers (and sometimes nothing); Hard ones go for gems and treasures. Different computers try not to say the same thing.
 - **On one device** the game is saved as you go. ☰ or leaving the page pauses the clock; ▶️ Keep playing picks it up again.

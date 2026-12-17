@@ -6,7 +6,9 @@
 //   4 👑 Treasure — hardly anyone says these
 // Levels are separated by "|", answers by ",". Other ways to write the same answer go after "/"
 // (Hippo/Hippopotamus). An answer that isn't on the list isn't wrong: the players vote on it.
-// Packs: 'easy' (young kids), 'hard' (older kids and grown-ups), 'holiday' (Jewish and holiday themes).
+// Packs: 'easy' (young kids), 'medium' (older kids), 'hard' (grown-ups and big kids).
+// More questions are in prompts-new.js, and more answers for these questions in prompts-more.js
+// (loaded after this file; in Node they're loaded from here).
 (function (root) {
   'use strict';
   const P = (id, pack, emoji, q, text) => ({
@@ -16,8 +18,8 @@
 
   const PACKS = [
     { id: 'easy', emoji: '🧒', name: 'Easy' },
-    { id: 'hard', emoji: '🧠', name: 'Harder' },
-    { id: 'holiday', emoji: '🕎', name: 'Holidays' },
+    { id: 'medium', emoji: '🙂', name: 'Medium' },
+    { id: 'hard', emoji: '🧠', name: 'Hard' },
   ];
 
   const PROMPTS = [
@@ -99,10 +101,10 @@
     P('cartoon', 'easy', '📺', 'Name a cartoon animal',
       'Mickey Mouse/Mickey, Bugs Bunny, Scooby-Doo/Scooby Doo, SpongeBob/SpongeBob SquarePants, Pikachu | Minnie Mouse, Donald Duck, Goofy, Peppa Pig, Garfield, Snoopy, Winnie the Pooh/Pooh, Bluey, Paw Patrol, Simba, Nemo | Tom, Jerry, Daffy Duck, Tweety, Sonic, Patrick, Pluto, Dumbo, Bambi, Clifford, Tigger, Piglet, Eeyore, Arthur, Curious George, Kung Fu Panda/Po, Dory, Olaf, Hello Kitty | Porky Pig, Road Runner, Wile E. Coyote, Sylvester, Pepe Le Pew, Yogi Bear, Woody Woodpecker, Felix the Cat, Brian, Squidward, Gary, Mr. Krabs, Sandy Cheeks, Bingo, Chip, Dale, Timon, Pumbaa, Rafiki, Baloo, Thumper, Stitch, Marie, Perry the Platypus, Chase, Marshall, Skye, Rubble, Cookie Monster, Big Bird, Kermit'),
 
-    // ───────────────────────────── harder
-    P('country', 'hard', '🌍', 'Name a country',
+    // ───────────────────────────── medium and hard
+    P('country', 'medium', '🌍', 'Name a country',
       'USA/United States/America, Canada, Mexico, China, Israel | England, France, Italy, Japan, Germany, Spain, Brazil, Australia, Russia, India | Egypt, Ireland, Greece, Scotland, Argentina, South Africa, Kenya, Korea/South Korea, Peru, Chile, Sweden, Norway, Turkey, Ukraine, Poland, Netherlands/Holland, Switzerland, Portugal, Thailand, Vietnam, Philippines, Cuba, Jamaica, Colombia, Iceland, New Zealand, Morocco | Fiji, Mongolia, Nepal, Bhutan, Madagascar, Bolivia, Uruguay, Paraguay, Estonia, Latvia, Lithuania, Malta, Cyprus, Luxembourg, Liechtenstein, Monaco, Andorra, San Marino, Tonga, Samoa, Vanuatu, Tuvalu, Nauru, Kiribati, Palau, Djibouti, Eritrea, Burkina Faso, Chad, Niger, Mali, Malawi, Lesotho, Eswatini/Swaziland, Botswana, Namibia, Zambia, Gabon, Togo, Benin, Belize, Suriname, Guyana, Laos, Brunei, Kyrgyzstan, Tajikistan, Turkmenistan, Uzbekistan, Azerbaijan, Armenia, Georgia, Moldova, Slovenia, Slovakia, Montenegro, Albania, North Macedonia, Bosnia, Kosovo, Oman, Qatar, Bahrain, Kuwait, Yemen, Sri Lanka, Maldives, Seychelles, Mauritius, Comoros, Cape Verde, Timor-Leste/East Timor'),
-    P('usstate', 'hard', '🗺️', 'Name a US state',
+    P('usstate', 'medium', '🗺️', 'Name a US state',
       'California, Texas, Florida, New York | Hawaii, Alaska, Washington, Ohio, Georgia, Arizona, Colorado, Michigan, Pennsylvania, Illinois, New Jersey, Virginia, Oregon, Nevada, Massachusetts | Utah, Tennessee, Kentucky, Maryland, Alabama, Louisiana, North Carolina, South Carolina, Minnesota, Wisconsin, Missouri, Indiana, Connecticut, Maine, Oklahoma, Kansas, New Mexico, Idaho, Montana, Iowa, Vermont, Arkansas, Mississippi, New Hampshire | Wyoming, North Dakota, South Dakota, Nebraska, Delaware, Rhode Island, West Virginia'),
     P('city', 'hard', '🏙️', 'Name a city',
       'New York, Paris, London, Los Angeles, Jerusalem | Chicago, Tokyo, Rome, Miami, Tel Aviv, Boston, San Francisco, Washington/Washington DC, Las Vegas | Seattle, Toronto, Houston, Dallas, Orlando, Philadelphia, Atlanta, Denver, Sydney, Beijing, Moscow, Berlin, Madrid, Barcelona, Venice, Dubai, Hong Kong, Mexico City, Cairo, Montreal, Vancouver, San Diego, Phoenix, Detroit, Honolulu, Amsterdam, Istanbul, Rio de Janeiro, Haifa | Reykjavik, Kathmandu, Ulaanbaatar, Timbuktu, Nairobi, Lagos, Casablanca, Marrakech, Lima, Bogota, Quito, La Paz, Santiago, Buenos Aires, Montevideo, Havana, Kingston, Helsinki, Oslo, Stockholm, Copenhagen, Tallinn, Riga, Vilnius, Warsaw, Prague, Vienna, Budapest, Bucharest, Sofia, Athens, Lisbon, Dublin, Edinburgh, Glasgow, Brussels, Geneva, Zurich, Florence, Naples, Milan, Krakow, Seoul, Manila, Hanoi, Bangkok, Singapore, Jakarta, Mumbai, Delhi, Kolkata, Karachi, Tehran, Baghdad, Amman, Beirut, Eilat, Tiberias, Safed/Tzfat, Beersheba/Be’er Sheva, Anchorage, Boise, Tulsa, Albuquerque, Omaha, Duluth, Savannah, Charleston, Juneau'),
@@ -114,47 +116,41 @@
       'Heart, Brain, Bones, Blood, Stomach | Lungs, Muscles, Skeleton, Liver, Kidneys/Kidney, Intestines, Veins, Skull | Ribs, Spine, Organs, Teeth, Tongue, Nerves, Cells, Germs, Food, Water, Arteries, Bladder, Throat, Esophagus | Appendix, Pancreas, Spleen, Gallbladder, Thyroid, Diaphragm, Tonsils, Uvula, Femur, Tibia, Fibula, Pelvis, Sternum, Patella/Kneecap, Cartilage, Tendons, Ligaments, Bone marrow, Plasma, Platelets, White blood cells, Red blood cells, DNA, Neurons, Hormones, Enzymes, Bile, Colon, Larynx, Trachea, Cochlea, Retina, Hypothalamus, Adrenal glands, Lymph nodes'),
     P('element', 'hard', '⚗️', 'Name a chemical element',
       'Oxygen, Gold, Hydrogen, Carbon, Iron | Silver, Helium, Nitrogen, Copper, Calcium, Sodium, Aluminum/Aluminium, Uranium | Lead, Zinc, Neon, Platinum, Chlorine, Mercury, Potassium, Magnesium, Sulfur, Tin, Lithium, Plutonium, Silicon, Phosphorus, Nickel, Titanium, Radium, Iodine, Fluorine | Argon, Krypton, Xenon, Radon, Boron, Beryllium, Cobalt, Chromium, Manganese, Tungsten, Bismuth, Arsenic, Selenium, Cesium, Francium, Barium, Strontium, Gallium, Germanium, Indium, Antimony, Tellurium, Palladium, Rhodium, Osmium, Iridium, Thorium, Polonium, Americium, Einsteinium, Nobelium, Vanadium, Zirconium, Molybdenum, Cadmium, Neodymium, Europium, Hafnium, Tantalum, Oganesson, Bromine, Scandium, Yttrium, Lanthanum, Cerium'),
-    P('word5', 'hard', '🔤', 'Name a word that rhymes with “cat”',
+    P('word5', 'medium', '🔤', 'Name a word that rhymes with “cat”',
       'Hat, Bat, Rat, Mat, Sat | Fat, Pat, That, Flat, Chat, Splat, Brat | Vat, Gnat, Spat, Slat, Scat, Drat, Tat, Habitat, Acrobat, Doormat, Combat, Diplomat, Copycat, Wombat | Thermostat, Aristocrat, Democrat, Bureaucrat, Laundromat, Cravat, Ziggurat, Begat, Tit for tat, Pussycat, Chitchat, Muskrat, Sprat, Plat, Frat, Matte, Bobcat, Tomcat, Wildcat, Format, Dingbat, Fruit bat, Cowpat, Hazmat, Meerkat, Kitty cat, Top hat, Welcome mat, Baseball bat, Cricket bat, Sun hat, Yoga mat'),
-    P('emotion', 'hard', '😊', 'Name a feeling',
+    P('emotion', 'medium', '😊', 'Name a feeling',
       'Happy, Sad, Mad/Angry, Scared/Afraid | Excited, Tired, Silly, Nervous, Bored, Lonely, Worried, Surprised | Proud, Shy, Jealous, Grumpy, Calm, Embarrassed, Frustrated, Confused, Hungry, Brave, Love, Thankful/Grateful, Joyful, Cranky, Disappointed | Anxious, Curious, Hopeful, Content, Ecstatic, Furious, Gloomy, Nostalgic, Overwhelmed, Peaceful, Relieved, Restless, Sheepish, Sympathetic, Determined, Envious, Guilty, Homesick, Impatient, Inspired, Mischievous, Optimistic, Puzzled, Satisfied, Serene, Terrified, Thrilled, Amazed, Awkward, Cozy, Giddy, Hangry'),
-    P('olympic', 'hard', '🏅', 'Name a sport in the Olympics',
+    P('olympic', 'medium', '🏅', 'Name a sport in the Olympics',
       'Swimming, Gymnastics, Track/Running, Diving | Basketball, Soccer, Volleyball, Skiing, Ice skating/Figure skating, Snowboarding, Tennis | Hockey/Ice hockey, Boxing, Wrestling, Cycling, Rowing, Fencing, Archery, Sailing, Surfing, Skateboarding, Weightlifting, Judo, Taekwondo, Golf, Beach volleyball, Water polo, Bobsled, Luge, Speed skating, Curling | Biathlon, Skeleton, Triathlon, Pentathlon/Modern pentathlon, Decathlon, Heptathlon, Equestrian/Dressage, Canoe/Kayak, Badminton, Table tennis, Handball, Field hockey, Rugby sevens/Rugby, Shooting, Synchronized swimming/Artistic swimming, Trampoline, Sport climbing, Breaking/Breakdancing, Marathon, Pole vault, High jump, Long jump, Javelin, Discus, Shot put, Hammer throw, Hurdles, Steeplechase, Nordic combined, Ski jumping, Mogul skiing'),
-    P('book', 'hard', '📚', 'Name a children’s book',
+    P('book', 'medium', '📚', 'Name a children’s book',
       'Harry Potter, The Cat in the Hat, Green Eggs and Ham, Goodnight Moon | Charlotte’s Web, The Very Hungry Caterpillar, Where the Wild Things Are, Diary of a Wimpy Kid, Dog Man, Matilda, Charlie and the Chocolate Factory | Corduroy, The Giving Tree, Curious George, Winnie-the-Pooh, Magic Tree House, Junie B. Jones, Captain Underpants, Pete the Cat, Brown Bear Brown Bear, If You Give a Mouse a Cookie, Chicka Chicka Boom Boom, Llama Llama Red Pajama, The Lorax, Percy Jackson, Wonder, The BFG, The Gruffalo, Elephant and Piggie, Frog and Toad, Clifford, The Polar Express, Paddington | The Phantom Tollbooth, A Wrinkle in Time, Holes, Hatchet, Bridge to Terabithia, Number the Stars, Island of the Blue Dolphins, Stuart Little, The Secret Garden, Black Beauty, Little House on the Prairie, Ramona/Ramona the Pest, Amelia Bedelia, Madeline, Make Way for Ducklings, The Snowy Day, Owl Moon, Strega Nona, Sylvester and the Magic Pebble, Blueberries for Sal, Mike Mulligan, The Little Engine That Could, Harold and the Purple Crayon, Caps for Sale, The Velveteen Rabbit, The Rainbow Fish, Stellaluna, Officer Buckle and Gloria, The Tale of Peter Rabbit, James and the Giant Peach, The Hobbit, Narnia/The Lion the Witch and the Wardrobe, Wayside School, Encyclopedia Brown, Nate the Great, Fantastic Mr. Fox'),
-    P('word_s', 'hard', '🐍', 'Name an animal that starts with S',
+    P('word_s', 'medium', '🐍', 'Name an animal that starts with S',
       'Snake, Shark, Squirrel, Sheep, Spider | Seal, Snail, Skunk, Swan, Starfish, Sloth, Seahorse | Salmon, Squid, Sparrow, Stingray, Scorpion, Sea lion, Stork, Sea turtle, Salamander, Shrimp, Swordfish, Snow leopard, Stick insect | Sea urchin, Sea cucumber, Sardine, Serval, Springbok, Sun bear, Sugar glider, Shrew, Stoat, Starling, Swallow, Sandpiper, Secretary bird, Snapping turtle, Sea otter, Siamese cat, Saint Bernard, Schnauzer, Siberian husky, Slug, Silkworm, Skink, Saola, Sifaka, Spoonbill, Sturgeon, Sunfish, Sea dragon, Scallop, Sponge'),
-    P('invention', 'hard', '💡', 'Name an invention',
+    P('invention', 'medium', '💡', 'Name an invention',
       'Light bulb, Phone/Telephone, Computer, Car, Airplane | TV/Television, Wheel, Internet, Electricity, Radio, Printing press, Camera | Smartphone/iPhone, Fridge/Refrigerator, Microwave, Train, Clock, Bicycle, Robot, Rocket, Video games, Calculator, Toilet, Glasses, Paper, Pencil, Battery, Vaccine | Telescope, Microscope, Compass, Steam engine, Cotton gin, Sewing machine, Typewriter, Phonograph, Gunpowder, Penicillin, X-ray, Velcro, Zipper, Safety pin, Post-it note, Band-aid, Dishwasher, Washing machine, Vacuum cleaner, Air conditioning, Thermometer, Barometer, Braille, Morse code, Telegraph, Jet engine, Satellite, GPS, Laser, Microchip, 3D printer, Barcode, Escalator, Elevator, Traffic light, Parachute, Windmill, Abacus, Seismograph, Periscope, Popsicle, Frisbee, Slinky'),
-    P('forest', 'hard', '🏔️', 'Name something you find in a forest',
+    P('forest', 'medium', '🏔️', 'Name something you find in a forest',
       'Trees/Tree, Leaves, Bear, Deer, Squirrel | Mushrooms, Birds, Owl, Pine cones, Rocks, Sticks, Flowers, Fox, Wolf | Moss, Ferns, Rabbit, Raccoon, Stream/River, Logs, Acorns, Bugs, Spiders, Snakes, Frogs, Berries, Trail/Path, Waterfall, Campfire, Tent, Woodpecker | Lichen, Toadstool, Bark, Sap, Roots, Hollow log, Beaver dam, Chipmunk, Porcupine, Badger, Moose, Elk, Lynx, Bobcat, Salamander, Fireflies, Pine needles, Clearing, Ranger station, Treehouse, Owl pellets, Animal tracks, Dew, Poison ivy, Fungi, Bluebells, Hedgehog, Skunk, Woodland, Pond, Cave, Hiker'),
-    P('board', 'hard', '🎲', 'Name a board game',
+    P('board', 'medium', '🎲', 'Name a board game',
       'Monopoly, Chess, Candy Land, Checkers, Scrabble | Sorry, Clue, Chutes and Ladders, Connect Four/Connect 4, Battleship, Trouble, Uno, Life/The Game of Life | Operation, Guess Who, Jenga, Mouse Trap, Twister, Pictionary, Yahtzee, Risk, Backgammon, Dominoes, Catan/Settlers of Catan, Hungry Hungry Hippos, Mastermind, Boggle, Trivial Pursuit, Mancala, Ticket to Ride, Stratego, Othello | Go, Parcheesi, Chinese checkers, Rummikub, Carcassonne, Pandemic, Codenames, Apples to Apples, Blokus, Qwirkle, Labyrinth, Sequence, Splendor, Dixit, Azul, Kingdomino, Ludo, Mahjong, Shogi, Cranium, Taboo, Sushi Go, Hi Ho Cherry-O, Don’t Break the Ice, Perfection, Pay Day, Scattergories, Bananagrams'),
-    P('holidayany', 'hard', '🎉', 'Name a holiday',
-      'Christmas, Hanukkah/Chanukah, Halloween, Thanksgiving, Birthday | Easter, Passover/Pesach, Valentine’s Day, New Year’s/New Year’s Day, Fourth of July/Independence Day, Purim | Rosh Hashanah, Yom Kippur, Sukkot, St. Patrick’s Day, Mother’s Day, Father’s Day, Memorial Day, Labor Day, Martin Luther King Day, Presidents’ Day, Earth Day, April Fools’ Day, Diwali, Kwanzaa, Ramadan, Eid, Chinese New Year/Lunar New Year, Shavuot | Tu Bishvat, Lag BaOmer, Simchat Torah, Tisha B’Av, Yom HaAtzmaut, Groundhog Day, Veterans Day, Columbus Day, Boxing Day, Cinco de Mayo, Day of the Dead/Dia de los Muertos, Mardi Gras, Holi, Bastille Day, Canada Day, Juneteenth, Flag Day, Arbor Day, Pi Day, Leap Day, Guy Fawkes Night, Oktoberfest, Burns Night, Hogmanay, Saint Lucia Day, Obon, Songkran, Nowruz, Festivus, Grandparents Day'),
-    P('scary', 'hard', '👻', 'Name something scary',
+    P('scary', 'medium', '👻', 'Name something scary',
       'Ghost, Monster, Spider, The dark/Dark, Snake | Zombie, Vampire, Witch, Clown, Shark, Skeleton, Haunted house, Thunder | Werewolf, Mummy, Bats, Nightmare, Dinosaur, Bear, Heights, Storm, Tornado, Shots/Needles, Dentist, Monsters under the bed, Spiders, Lightning, Bees | Ouija board, Banshee, Poltergeist, Goblin, Troll, Gargoyle, Ghoul, Frankenstein, Dracula, Bigfoot, Loch Ness Monster, Kraken, Chupacabra, Grim Reaper, Headless horseman, Scarecrow, Creaky stairs, Basement, Attic, Graveyard/Cemetery, Fog, Wolves, Rats, Cockroaches, Public speaking, Tests, Getting lost, Deep water, Jellyfish, Earthquake, Volcano, Thunderstorm, Black cat'),
 
-    // ───────────────────────────── holidays
-    P('hanukkah', 'holiday', '🕎', 'Name something about Hanukkah',
-      'Menorah, Latkes/Latke, Dreidel, Candles, Presents/Gifts | Gelt/Chocolate coins, Sufganiyot/Jelly donuts, Oil, Maccabees, Eight nights/8 nights, Lights | Shamash, Judah Maccabee, Temple, Miracle, Applesauce, Sour cream, Songs, Blessings, Nun Gimel Hey Shin/Nun, Gimel, Hey, Shin, Hanukkiah, Blue and white, Family, Window | Antiochus, Greeks, Jerusalem, Hasmoneans, Mattathias, Modiin, Olive oil, Kislev, Rededication, Al HaNisim, Maoz Tzur, Hallel, Pe, Doughnut, Fried food, Brisket, Hannah, Judith, Cheese, Dreidel song, Menorah lighting, Candle wax, Spinning top, Matches'),
-    P('passover', 'holiday', '🍷', 'Name something about Passover',
-      'Matzah/Matzo, Seder, Moses, Four questions/4 questions, Afikoman | Haggadah, Egypt, Pharaoh, Wine/Grape juice, Seder plate, Ten plagues/10 plagues, Elijah, Charoset/Haroset | Maror/Bitter herbs, Karpas, Parsley, Salt water, Shank bone, Egg, Frogs, Red Sea, Exodus, Slaves/Slavery, Matzah ball soup/Matzo ball soup, Dayenu, Elijah’s cup, Four cups, Chametz, Pillow | Miriam’s cup, Locusts, Lice, Hail, Darkness, Boils, Blood, Wild animals, Cattle disease, Firstborn, Burning bush, Aaron, Mount Sinai, Gefilte fish, Brisket, Macaroons, Horseradish, Chazeret, Zeroa, Beitzah, Hallel, Chad Gadya, Echad Mi Yodea, Spring, Nisan, Counting the Omer, Bedikat chametz, Candle and feather, Kosher for Passover'),
-    P('purim', 'holiday', '🎭', 'Name something about Purim',
-      'Costumes, Hamantaschen, Queen Esther/Esther, Haman, Groggers/Grogger/Noisemaker | Megillah, Mordechai/Mordecai, King Ahasuerus/Achashverosh, Shushan, Mishloach manot/Gift baskets, Carnival | Masks, Party, Persia, Vashti, Booing, Shpiel/Purim shpiel, Candy, Synagogue, Parade, Crown, Fasting, Ta’anit Esther | Matanot la’evyonim/Gifts to the poor, Seudah/Purim feast, Adar, Lots/Pur, Hadassah, Bigtan and Teresh, Zeresh, Gallows, Royal horse, Shushan Purim, Mask, Poppy seeds, Apricot jam, Prune filling, Chocolate filling, Wine, Ten sons of Haman, Signet ring, Scepter'),
-    P('shabbat', 'holiday', '🕯️', 'Name something about Shabbat',
-      'Challah, Candles, Wine/Grape juice, Kiddush, Rest | Synagogue/Shul, Family dinner/Dinner, Friday night, Prayers, Torah, Havdalah, Blessings | Shabbat shalom, Lighting candles, Kippah/Yarmulke, Tablecloth, Spice box, Braided candle, Saturday, Lunch, Cholent, Gefilte fish, Chicken soup, Songs, Naps, Walking, Guests | Eruv, Lecha Dodi, Shabbat clock/Timer, Hot plate/Blech, Challah cover, Kiddush cup, Motzi, Shalom Aleichem, Eishet Chayil, Torah portion/Parsha, Shacharit, Musaf, Mincha, Seudah shlishit, Shabbat elevator, No phones, Rabbi, Bar mitzvah, Kugel, Brisket, Twisted candle, Fruit'),
-    P('hightholidays', 'holiday', '🍏', 'Name something about Rosh Hashanah or Yom Kippur',
-      'Apples and honey/Apples, Honey, Shofar, Synagogue/Shul, Fasting | New Year, Round challah, Praying/Prayers, Sorry/Saying sorry, Pomegranate, Honey cake, Family | Tashlich, Kol Nidre, White clothes, Machzor, Book of Life, Shana Tova, Tekiah, Shevarim, Teruah, Teshuvah, Breaking the fast, Bagels, Rabbi, Fish head, Sweet new year | Ten Days of Repentance, Neilah, Yizkor, Avinu Malkeinu, Unetaneh Tokef, Tekiah Gedolah, Al Chet, Vidui, Tishrei, Jonah, Book of Jonah, Kapparot, Sneakers, Selichot, Yom Teruah, Carrots, Dates, Leeks, Beets, Gmar chatima tova, Tzedakah, Lulav'),
-    P('sukkot', 'holiday', '🌿', 'Name something about Sukkot',
-      'Sukkah, Lulav, Etrog, Decorations, Eating outside | Hut, Palm branch, Willow, Myrtle, Harvest, Fruit, Roof/Schach, Stars | Paper chains, Gourds, Corn, Pumpkins, Shaking the lulav, Sleeping outside, Rain, Seven days/7 days, Guests, Simchat Torah, Shemini Atzeret, Dancing with the Torah | Ushpizin, Hoshanot, Hoshana Rabbah, Four species, Aravah, Hadas, Pitom, Tishrei, Wilderness, Clouds of glory, Kohelet/Ecclesiastes, Hakafot, Water drawing, Simchat Beit HaShoavah, Booths, Branches, Pomegranates, Lights'),
-    P('christmas', 'holiday', '🎄', 'Name something about Christmas',
-      'Santa/Santa Claus, Christmas tree/Tree, Presents/Gifts, Reindeer, Snow | Stockings, Lights, Elves, Cookies, Candy canes, Rudolph, Ornaments, Snowman | North Pole, Sleigh, Mistletoe, Wreath, Carols, Gingerbread, Hot chocolate, Star, Angel, Bells, Tinsel, Fireplace, Chimney, Mrs. Claus, Nutcracker | Poinsettia, Holly, Eggnog, Yule log, Advent calendar, Fruitcake, Grinch, Scrooge, Frosty, Nativity, Manger, Wise men, Frankincense, Myrrh, Sugar plums, Ugly sweater, Elf on the Shelf, Christmas pudding, Boxing Day, Twelve days of Christmas, Partridge, Krampus, Pinecones, Garland, Icicles, Sleigh bells'),
-    P('halloween', 'holiday', '🎃', 'Name something about Halloween',
-      'Candy, Costumes, Pumpkin/Jack-o’-lantern, Trick or treat/Trick-or-treating, Ghost | Witch, Skeleton, Bats, Spider, Haunted house, Black cat, Zombie, Vampire | Candy corn, Monster, Mummy, Werewolf, Broom, Cauldron, Spider web, Scarecrow, Graveyard, Bag/Candy bag, Masks, Face paint, Moon, Owl | Bobbing for apples, Caramel apples, Hayride, Corn maze, Pumpkin seeds, Full moon, Frankenstein, Dracula, Goblin, Ghoul, Banshee, Coffin, Tombstone, Crystal ball, Potion, Eyeball, Cobweb, Fog machine, Costume party, October 31st, Pillowcase, Toilet paper, Headless horseman, Scary movie, Glow sticks'),
   ];
 
+  // More answers for a question that's already listed (same "a | b | c | d" levels; any level may be empty).
+  // An answer that's already on the list keeps its first level.
+  function more(id, text) {
+    const p = PROMPTS.find((x) => x.id === id);
+    if (!p) throw new Error('No question ' + id);
+    text.split('|').forEach((t, i) => p.tiers[i].push(...t.split(',').map((w) => w.trim()).filter(Boolean)));
+  }
   root.GH_PACKS = PACKS;
   root.GH_PROMPTS = PROMPTS;
-  if (typeof module !== 'undefined') module.exports = { PACKS, PROMPTS };
+  root.GH_P = P;
+  root.GH_MORE = more;
+  if (typeof module !== 'undefined') {
+    require('./prompts-new.js');
+    require('./prompts-more.js');
+    module.exports = { PACKS, PROMPTS };
+  }
 })(typeof window !== 'undefined' ? window : globalThis);

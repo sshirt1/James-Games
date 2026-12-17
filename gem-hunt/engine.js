@@ -104,9 +104,24 @@
   const slack = (len) => (len <= 3 ? 0 : len <= 6 ? 1 : 2);
 
   // Is `text` a known answer for this prompt? Returns { word, tier } or null. Close misspellings count.
+  // Little words in front that don't change the answer: "a pair of socks", "my teddy", "lots of toys".
+  const FILLER = /^((some|my|your|his|her|their|our|lots of|a lot of|a bunch of|bunch of|a pair of|pair of|pairs of|a piece of|piece of|a kind of|kind of|type of|a type of|an|a|the)\s+)+(?=\S)/;
   function lookup(id, text) {
-    const n = norm(text);
+    const n = norm(text).replace(FILLER, '');
     if (!n) return null;
+    const hit = lookupOne(id, n);
+    if (hit) return hit;
+    // "fuzzy slippers", "big red fire truck": try the end of the answer, dropping words from the front.
+    const words = n.split(' ');
+    for (let i = 1; i < words.length; i++) {
+      const rest = words.slice(i).join(' ');
+      if (rest.replace(/ /g, '').length < 4) break;
+      const a = lookupOne(id, rest);
+      if (a) return a;
+    }
+    return null;
+  }
+  function lookupOne(id, n) {
     const ix = indexOf(id);
     for (const f of forms(n)) if (ix.forms.has(f)) return ix.forms.get(f);
     const k = n.replace(/ /g, ''), max = slack(k.length);
@@ -130,7 +145,7 @@
   }
 
   // ---------------------------------------------------------------- setup
-  // opts: { players: [{ name, kind: 'human'|'bot', level }], cfg: { rounds, time, packs, copy }, seed }
+  // opts: { players: [{ name, kind: 'human'|'bot', level }], cfg: { rounds, time, packs, copy }, seed, avoid: [question ids] }
   function checkSetup(opts) {
     const n = opts.players.length;
     if (n < 1) return 'You need at least 1 player.';
@@ -156,6 +171,8 @@
       cfg: { rounds: c.rounds | 0, time: c.time | 0, packs: c.packs.slice(), copy: c.copy !== false },
       solo: opts.players.length === 1,
       round: 0, phase: 'write', prompt: null, used: [],
+      // questions this device asked in recent games: picked last, so each game feels new
+      avoid: Array.isArray(opts.avoid) ? opts.avoid.slice(-200).map(String) : [],
       scores: opts.players.map(() => 0), base: opts.players.map(() => 0),
       answers: [], done: [], plan: [], checks: null, votes: {}, last: null, winners: [],
       goAt: 0, endsAt: 0,
@@ -170,6 +187,8 @@
     const all = pool(S.cfg.packs);
     let fresh = all.filter((c) => !S.used.includes(c.id));
     if (!fresh.length) { S.used = []; fresh = all; }
+    const newer = fresh.filter((c) => !(S.avoid || []).includes(c.id));
+    if (newer.length) fresh = newer;
     const p = pickOne(fresh, r);
     S.prompt = { id: p.id, q: p.q, emoji: p.emoji };
     S.used.push(p.id);

@@ -33,6 +33,23 @@ const DEFAULT_CFG = { rounds: 7, time: 30, packs: ['easy'], copy: true, checkTim
 const cfg = Object.assign({}, DEFAULT_CFG, loadJSON(CFG_KEY) || {});
 for (const [k, opts] of [['checkTime', CHECK_TIMES], ['nextTime', NEXT_TIMES], ['time', TIMES]]) if (!opts.some((o) => o[0] === cfg[k])) cfg[k] = DEFAULT_CFG[k];
 if (!ROUNDS.includes(cfg.rounds)) cfg.rounds = DEFAULT_CFG.rounds;
+cfg.packs = validPacks(cfg.packs);
+// Only packs that still exist (an old save may have one that was taken out).
+function validPacks(list) {
+  const ok = (Array.isArray(list) ? list : []).filter((id) => window.GH_PACKS.some((p) => p.id === id));
+  return ok.length ? ok : DEFAULT_CFG.packs.slice();
+}
+// The questions this device asked lately, so a new game asks different ones first.
+const RECENT_KEY = 'gemHunt.recent';
+const recentQs = () => { const r = loadJSON(RECENT_KEY); return Array.isArray(r) ? r : []; };
+let lastNoted = '';
+function noteRecent(S) {
+  const id = S?.prompt?.id;
+  if (!id) return;
+  const r = recentQs().filter((x) => x !== id);
+  r.push(id);
+  try { localStorage.setItem(RECENT_KEY, JSON.stringify(r.slice(-200))); } catch (e) { /* full */ }
+}
 let bots = loadJSON(BOTS_KEY) || [{ level: 'medium' }];
 let easyOn = localStorage.getItem(EASY_KEY) === '1';
 const form = { name: localStorage.getItem(NAME_KEY) || '', code: '', pin: '', signName: '', showSignIn: false };
@@ -201,7 +218,7 @@ const iAmDone = () => !!(S && mySeat() != null && S.done[mySeat()]);
 function startLocal() {
   const people = [{ name: myName() || 'You', kind: 'human' }, ...bots.map((b, i) => ({ name: BOT_NAMES[i], kind: 'bot', level: b.level }))];
   const c = { ...cfg };
-  try { S = E.newGame({ players: people, cfg: c }); } catch (e) { toast(e.message); return; }
+  try { S = E.newGame({ players: people, cfg: c, avoid: recentQs() }); } catch (e) { toast(e.message); return; }
   S.players[0].userId = account.user?.id || null;
   S.local = true;
   E.startRound(S);
@@ -376,7 +393,7 @@ function renderHostTools() {
 function startOnline() {
   const L = NET.lobby, c = NET.cfg;
   if (L.length < 2) { toast('Wait for someone to join.'); return; }
-  try { S = E.newGame({ players: L.map((x) => ({ name: x.name, kind: 'human' })), cfg: c }); } catch (e) { toast(e.message); return; }
+  try { S = E.newGame({ players: L.map((x) => ({ name: x.name, kind: 'human' })), cfg: c, avoid: recentQs() }); } catch (e) { toast(e.message); return; }
   S.players.forEach((p, k) => Object.assign(p, { token: L[k].token, userId: L[k].userId, peerId: L[k].peerId, cam: L[k].cam, mic: L[k].mic, away: false }));
   S.online = { code: NET.code };
   S.timers = { check: c.checkTime || 0, next: c.nextTime || 0 }; timerKey = '';
@@ -686,6 +703,7 @@ function toast(t) { const el = $('toast'); el.textContent = t; el.classList.add(
 
 function render() {
   usageGame(S?.id, NET.mode === 'client' ? 'join' : 'start'); // counts this game once for the 📈 Usage page
+  if (S?.prompt && S.prompt.id !== lastNoted) { lastNoted = S.prompt.id; noteRecent(S); }
   renderTop();
   renderBar();
   renderPlayers();
@@ -1052,7 +1070,7 @@ async function act(a, v) {
     case 'again': {
       const old = S;
       bots = old.players.filter((p) => p.kind === 'bot').map((p) => ({ level: p.level })); saveBots();
-      Object.assign(cfg, { rounds: old.cfg.rounds, packs: old.cfg.packs, copy: old.cfg.copy }); startLocal(); return;
+      Object.assign(cfg, { rounds: old.cfg.rounds, packs: validPacks(old.cfg.packs), copy: old.cfg.copy }); startLocal(); return;
     }
     case 'botAdd': if (bots.length < MAX_PLAYERS - 1) { bots.push({ level: bots[bots.length - 1]?.level || 'medium' }); saveBots(); render(); } return;
     case 'botRemove': bots.splice(n, 1); saveBots(); render(); return;
