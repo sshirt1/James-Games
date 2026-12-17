@@ -19,8 +19,20 @@ create table if not exists public.franchise_frenzy_saves (
   updated_at timestamptz not null default now()
 );
 
--- Nobody reads or writes the table directly: only through the functions below.
+-- Each player's prizes in each event (filled in by franchise_frenzy_save from the save's event).
+-- score = prizes won + how far to the next one (0–30); every player's goals are sized to their level.
+create table if not exists public.franchise_frenzy_event_scores (
+  slot int not null,                     -- which event: 3½-day slots counted from Monday 5 Jan 2026 (UTC)
+  player_id uuid not null references public.pinochle_players (id) on delete cascade,
+  event text not null default '',
+  score numeric not null default 0,
+  updated_at timestamptz not null default now(),
+  primary key (slot, player_id)
+);
+
+-- Nobody reads or writes the tables directly: only through the functions below.
 alter table public.franchise_frenzy_saves enable row level security;
+alter table public.franchise_frenzy_event_scores enable row level security;
 
 -- ---------------------------------------------------------------- my save
 create or replace function public.franchise_frenzy_load()
@@ -66,6 +78,14 @@ begin
   on conflict (player_id) do update set state = excluded.state, level = excluded.level, trophies = excluded.trophies,
     athletes = excluded.athletes, events = excluded.events, event_prizes = excluded.event_prizes, franchise = excluded.franchise,
     rev = franchise_frenzy_saves.rev + 1, updated_at = now();
+
+  -- this event's score, for the event leaderboard
+  if coalesce(p_state #>> '{event,slot}', '') ~ '^-?[0-9]{1,6}$' and coalesce(p_state #>> '{event,score}', '') ~ '^[0-9]{1,2}(\.[0-9]+)?$' then
+    insert into franchise_frenzy_event_scores (slot, player_id, event, score, updated_at)
+    values ((p_state #>> '{event,slot}')::int, me, left(coalesce(p_state #>> '{event,id}', ''), 20),
+      least((p_state #>> '{event,score}')::numeric, 30), now())
+    on conflict (slot, player_id) do update set score = excluded.score, event = excluded.event, updated_at = now();
+  end if;
   return jsonb_build_object('ok', true, 'rev', (select rev from franchise_frenzy_saves where player_id = me));
 end $$;
 
@@ -84,10 +104,24 @@ language sql stable security definer set search_path = public as $$
   ) t;
 $$;
 
+-- One event's leaderboard: most prizes first.
+create or replace function public.franchise_frenzy_event_leaderboard(p_slot int)
+returns jsonb
+language sql stable security definer set search_path = public as $$
+  select coalesce(jsonb_agg(jsonb_build_object('id', pl.id, 'name', pl.name, 'score', e.score,
+      'level', coalesce(s.level, 1), 'franchise', coalesce(s.franchise, ''))
+    order by e.score desc, e.updated_at), '[]'::jsonb)
+  from franchise_frenzy_event_scores e
+  join pinochle_players pl on pl.id = e.player_id
+  left join franchise_frenzy_saves s on s.player_id = e.player_id
+  where e.slot = p_slot;
+$$;
+
 revoke all on function public.franchise_frenzy_load() from public, anon;
 grant execute on function public.franchise_frenzy_load() to authenticated;
 revoke all on function public.franchise_frenzy_save(jsonb, int) from public, anon;
 grant execute on function public.franchise_frenzy_save(jsonb, int) to authenticated;
 grant execute on function public.franchise_frenzy_leaderboard() to anon, authenticated;
+grant execute on function public.franchise_frenzy_event_leaderboard(int) to anon, authenticated;
 
 -- Medals for Franchise Frenzy are in stats/supabase/medals.sql: run that file again after this one.

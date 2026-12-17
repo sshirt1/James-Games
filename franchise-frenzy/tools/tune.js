@@ -11,7 +11,8 @@ const TARGET = [0.05, 0.1, 0.17, 0.3, 0.45,  2, 4, 6, 9, 12,  16, 18, 20, 22, 24
   40, 42, 44, 46, 48,  52, 54, 56, 58, 60,  64, 66, 68, 70, 72,  76, 80, 84, 88, 96,
   100, 104, 108, 112, 116,  120, 124, 128, 132, 136,  140, 144, 148, 152, 156,  160, 164, 168, 172, 176];
 const EVENT_HOURS = FF.EVENT_LENGTH / 1000 / H;
-const TIER_AT = Array.from({ length: FF.EVENT_TIERS }, (_, i) => 0.7 * Math.pow((i + 1) / FF.EVENT_TIERS, 1.5)); // share of the event
+// When the bot reaches each prize tier, as a share of the event: the last ones take almost the whole 3½ days.
+const TIER_AT = Array.from({ length: FF.EVENT_TIERS }, (_, i) => 0.95 * Math.pow((i + 1) / FF.EVENT_TIERS, 1.4));
 
 // Check-ins: day 0 starts 16:00 with a 75-min play; then every day 7:30 (5m), 15:30 (15m), 18:00 (10m), 20:00 (5m).
 const DAILY = [[7.5, 5], [15.5, 15], [18, 10], [20, 5]];
@@ -41,7 +42,7 @@ function playBoard(L, event, t0, hours, onTick, onEvent) {
   function shop(time) {
     for (let guard = 0; guard < 5000; guard++) {
       let did = false;
-      for (let k = 0; k < n; k++) if (st[k].lv > 0 && !st[k].coach && coins >= FF.coachCost(L, k)) { coins -= FF.coachCost(L, k); st[k].coach = true; onEvent && onEvent(time, { t: 'coach', s: k }); did = true; }
+      for (let k = 0; k < n; k++) if (st[k].lv > 0 && !st[k].coach && coins >= FF.coachCost(L, k, mults)) { coins -= FF.coachCost(L, k, mults); st[k].coach = true; onEvent && onEvent(time, { t: 'coach', s: k }); did = true; }
       if (did) continue;
       let best = null;
       for (let k = 0; k < n; k++) {
@@ -60,10 +61,14 @@ function playBoard(L, event, t0, hours, onTick, onEvent) {
   let si = SESS.findIndex(([, b]) => b > t);
   while (t < end) {
     const [a, b] = SESS[si];
-    if (t < a) { // away: coaches earn, up to the cap
-      const stop = Math.min(a, end), away = Math.min(stop - t, FF.AWAY_CAP / 1000);
-      const hy = Math.max(0, Math.min(away, hypeUntil - t)), r = rate(false);
-      coins += r * (away + hy); earned += r * (away + hy); t = stop; onTick && onTick(t, st, earned); continue;
+    if (t < a) { // away: coaches earn, up to the cap (in 10-minute steps, so goals can land mid-way)
+      const stop = Math.min(a, end), capEnd = (si > 0 ? SESS[si - 1][1] : t) + FF.AWAY_CAP / 1000, r = rate(false);
+      while (t < stop) {
+        const dt = Math.min(600, stop - t), paid = Math.max(0, Math.min(t + dt, capEnd) - t);
+        const hy = Math.max(0, Math.min(paid, hypeUntil - t));
+        coins += r * (paid + hy); earned += r * (paid + hy); t += dt; onTick && onTick(t, st, earned);
+      }
+      continue;
     }
     if (t >= hypeReady) { hypeUntil = t + FF.HYPE_LENGTH / 1000; hypeReady = t + FF.HYPE_EVERY / 1000; }
     if (!event) { openAll(t); mults = FF.cardMults(P.cards, sport); }
@@ -87,12 +92,12 @@ function tuneEvent(E, t) {
   for (let i = 1; i < goals.length; i++) if (goals[i] <= goals[i - 1]) goals[i] = FF.niceNum(goals[i - 1] * 1.3);
   events[E] = goals;
 }
-// Event prizes the bot collects (it reaches 12 of 15 tiers): added when each event ends.
+// Event prizes the bot collects (it reaches 24 of 30 tiers): added when each event ends.
 let nextEventEnd = 16 * H + EVENT_HOURS * H;
 function eventPrizes(t, level) {
   while (t >= nextEventEnd) {
     const E = Math.max(0, level - 1);
-    for (let i = 0; i < 12; i++) { const r = FF.eventReward(E, i); P.gems += r.gems; if (r.box) P.boxes[r.box]++; if (r.star) P.cards['ev-' + FF.EVENTS[0].id] = (P.cards['ev-' + FF.EVENTS[0].id] || 0) + r.star; }
+    for (let i = 0; i < 24; i++) { const r = FF.eventReward(E, i); P.gems += r.gems; if (r.box) P.boxes[r.box]++; if (r.star) P.cards['ev-' + FF.EVENTS[0].id] = (P.cards['ev-' + FF.EVENTS[0].id] || 0) + r.star; }
     nextEventEnd += EVENT_HOURS * H;
   }
 }

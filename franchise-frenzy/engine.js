@@ -39,14 +39,14 @@
   // ── The 8 money makers. Every level uses the first n of them (more in later levels). ──
   // cost: first buy · grow: price grows this much each level · time: seconds per run · profit: per run at level 1 · coach: hire price
   const STATIONS = [
-    { id: 'tickets',  emoji: '🎟️', name: 'Ticket Booth', cost: 4,      grow: 1.07, time: 1,   profit: 1,       coach: 25 },
-    { id: 'snacks',   emoji: '🌭', name: 'Snack Stand',  cost: 60,     grow: 1.15, time: 3,   profit: 60,      coach: 1500 },
-    { id: 'shop',     emoji: '👕', name: 'Team Shop',    cost: 720,    grow: 1.14, time: 6,   profit: 540,     coach: 2e4 },
-    { id: 'camp',     emoji: '🏕️', name: 'Sports Camp',  cost: 8640,   grow: 1.13, time: 12,  profit: 4320,    coach: 2e5 },
-    { id: 'sponsors', emoji: '🤝', name: 'Sponsors',     cost: 103680, grow: 1.12, time: 24,  profit: 51840,   coach: 1.2e6 },
-    { id: 'suites',   emoji: '🛋️', name: 'VIP Suites',   cost: 1.24e6, grow: 1.11, time: 48,  profit: 622080,  coach: 1e7 },
-    { id: 'tv',       emoji: '📺', name: 'TV Deal',      cost: 1.49e7, grow: 1.10, time: 96,  profit: 7.46e6,  coach: 1.1e8 },
-    { id: 'world',    emoji: '🛰️', name: 'World TV',     cost: 1.79e8, grow: 1.09, time: 192, profit: 8.96e7,  coach: 5.5e8 },
+    { id: 'tickets',  emoji: '🎟️', name: 'Ticket Booth', cost: 4,      grow: 1.07, time: 1,   profit: 1,       coach: 1000 },
+    { id: 'snacks',   emoji: '🌭', name: 'Snack Stand',  cost: 60,     grow: 1.15, time: 3,   profit: 60,      coach: 5e4 },
+    { id: 'shop',     emoji: '👕', name: 'Team Shop',    cost: 720,    grow: 1.14, time: 6,   profit: 540,     coach: 1e6 },
+    { id: 'camp',     emoji: '🏕️', name: 'Sports Camp',  cost: 8640,   grow: 1.13, time: 12,  profit: 4320,    coach: 2.5e7 },
+    { id: 'sponsors', emoji: '🤝', name: 'Sponsors',     cost: 103680, grow: 1.12, time: 24,  profit: 51840,   coach: 5e8 },
+    { id: 'suites',   emoji: '🛋️', name: 'VIP Suites',   cost: 1.24e6, grow: 1.11, time: 48,  profit: 622080,  coach: 1e10 },
+    { id: 'tv',       emoji: '📺', name: 'TV Deal',      cost: 1.49e7, grow: 1.10, time: 96,  profit: 7.46e6,  coach: 2e11 },
+    { id: 'world',    emoji: '🛰️', name: 'World TV',     cost: 1.79e8, grow: 1.09, time: 192, profit: 8.96e7,  coach: 5e12 },
   ];
   // Reaching one of these levels doubles a money maker's profit (and every 100 after 1000).
   const MILESTONES = [10, 25, 50, 100, 150, 200, 250, 300, 350, 400, 450, 500, 600, 700, 800, 900, 1000];
@@ -62,36 +62,45 @@
     legendary: { name: 'Legendary', color: '#ffd43b', boost: 0.2 },
   };
   const SLOT_RARITY = ['common', 'common', 'common', 'rare', 'rare', 'rare', 'epic', 'epic', 'legendary'];
-  // [face, name, position] for money makers 0–7 in order, then the sport's legend (boosts everything).
+  // Real stars, shown by first initial and last name with their team (as of the 2025 seasons; trades happen!).
+  // [name, team, team color, number color, jersey number, position] for money makers 0–7 in order,
+  // then the sport's all-time legend (boosts everything).
   const ROSTER = {
-    baseball: [['🧑🏽', 'Fastball Freddie', 'Pitcher'], ['👨🏻‍🦰', 'Mitts McGee', 'Catcher'], ['👩🏾', 'Dusty Diaz', 'Shortstop'], ['🧔🏿', 'Big Bert Bauer', 'First Base'],
-      ['👩🏼', 'Skye Rivers', 'Center Field'], ['🧑🏻', 'Lefty Lin', 'Closer'], ['👨🏾', 'Hammer Hayes', 'Slugger'], ['👨🏽', 'Rocket Romero', 'Ace Pitcher'], ['👩🏽‍🦱', 'Grand Slam Gracie', 'Legend']],
-    soccer: [['🧔🏽', 'Safe Hands Sanchez', 'Goalkeeper'], ['👨🏼', 'Wall Walker', 'Defender'], ['👩🏽', 'Maya Moreno', 'Midfielder'], ['🧑🏾', 'Zippy Zola', 'Winger'],
-      ['👨🏻', 'Nico Netbuster', 'Striker'], ['👩🏿', 'Ama Owusu', 'Captain'], ['👱🏻‍♂️', 'Lukas Lightfoot', 'Playmaker'], ['🧑🏼‍🦱', 'Curly Kowalski', 'Free-Kick Ace'], ['👩🏻‍🦰', 'Golden Boot Gabriela', 'Legend']],
-    basketball: [['🧑🏿', 'Dash Daniels', 'Point Guard'], ['👨🏼‍🦰', 'Swish Sullivan', 'Shooting Guard'], ['👩🏻', 'Kiki Park', 'Small Forward'], ['🧔🏾', 'Tank Thompson', 'Power Forward'],
-      ['👨🏻‍🦲', 'Tall Paul Petrov', 'Center'], ['🧑🏽‍🦱', 'Benny Bench', 'Sixth Man'], ['👩🏾‍🦱', 'Sky-High Shay', 'Dunk Champ'], ['👩🏿‍🦱', 'Rain Okafor', 'Three-Point Queen'], ['👸🏾', 'Buzzer-Beater Bree', 'Legend']],
-    football: [['🧑🏻‍🦱', "Kickin' Kenji", 'Kicker'], ['👨🏽‍🦱', 'Big Mo Moana', 'Lineman'], ['👨🏿', 'Juke Jackson', 'Running Back'], ['🧑🏽', 'Hands Hernandez', 'Receiver'],
-      ['👨🏻‍🦳', 'Crunch Callahan', 'Linebacker'], ['👩🏽‍🦰', 'Ronnie Reyes', 'Safety'], ['👱🏼', 'Laser Larsen', 'Quarterback'], ['🧔🏻', 'Titan Tate', 'Tight End'], ['👩🏾', 'Touchdown Tasha', 'Legend']],
-    hockey: [['🧔🏼', 'Brick Wall Bjorn', 'Goalie'], ['👨🏻', 'Blue-Line Blake', 'Defenseman'], ['👩🏽‍🦱', 'Wristshot Rosa', 'Winger'], ['🧑🏼', 'Faceoff Finn', 'Center'],
-      ['🧔🏾‍♂️', 'Grizzly Gus', 'Enforcer'], ['🧑🏾', 'Pucky Patel', 'Power Play'], ['👱🏽‍♂️', 'Snipes Sorensen', 'Sniper'], ['👩🏼‍🦳', 'Frost Fontaine', 'Captain'], ['👩🏻', 'Hat-Trick Hana', 'Legend']],
+    baseball: [['F. Lindor', 'NYM', '#002D72', '#FF5910', 12, 'Shortstop'], ['B. Harper', 'PHI', '#E81828', '#fff', 3, 'First Base'], ['P. Skenes', 'PIT', '#27251F', '#FDB827', 30, 'Pitcher'],
+      ['M. Betts', 'LAD', '#005A9C', '#fff', 50, 'Shortstop'], ['J. Soto', 'NYM', '#002D72', '#FF5910', 22, 'Right Field'], ['B. Witt Jr.', 'KC', '#004687', '#BD9B60', 7, 'Shortstop'],
+      ['A. Judge', 'NYY', '#0C2340', '#fff', 99, 'Right Field'], ['S. Ohtani', 'LAD', '#005A9C', '#fff', 17, 'Pitcher & Hitter'], ['B. Ruth', 'NYY', '#0C2340', '#fff', 3, 'Legend']],
+    soccer: [['J. Bellingham', 'Real Madrid', '#FFFFFF', '#00529F', 5, 'Midfielder'], ['M. Salah', 'Liverpool', '#C8102E', '#fff', 11, 'Winger'], ['C. Pulisic', 'AC Milan', '#FB090B', '#000', 11, 'Winger'],
+      ['E. Haaland', 'Man City', '#6CABDD', '#1C2C5B', 9, 'Striker'], ['L. Yamal', 'Barcelona', '#A50044', '#EDBB00', 10, 'Winger'], ['V. Júnior', 'Real Madrid', '#FFFFFF', '#00529F', 7, 'Winger'],
+      ['K. Mbappé', 'Real Madrid', '#FFFFFF', '#00529F', 10, 'Striker'], ['L. Messi', 'Inter Miami', '#F7B5CD', '#231F20', 10, 'Forward'], ['D. Maradona', 'Napoli', '#12A0D7', '#fff', 10, 'Legend']],
+    basketball: [['J. Tatum', 'BOS', '#007A33', '#fff', 0, 'Forward'], ['A. Edwards', 'MIN', '#0C2340', '#78BE20', 5, 'Guard'], ['V. Wembanyama', 'SAS', '#C4CED4', '#000', 1, 'Center'],
+      ['N. Jokić', 'DEN', '#0E2240', '#FEC524', 15, 'Center'], ['G. Antetokounmpo', 'MIL', '#00471B', '#EEE1C6', 34, 'Forward'], ['L. Dončić', 'LAL', '#552583', '#FDB927', 77, 'Guard'],
+      ['L. James', 'LAL', '#552583', '#FDB927', 23, 'Forward'], ['S. Curry', 'GSW', '#1D428A', '#FFC72C', 30, 'Point Guard'], ['M. Jordan', 'CHI', '#CE1141', '#fff', 23, 'Legend']],
+    football: [['S. Barkley', 'PHI', '#004C54', '#fff', 26, 'Running Back'], ['J. Chase', 'CIN', '#FB4F14', '#000', 1, 'Wide Receiver'], ['M. Garrett', 'CLE', '#311D00', '#FF3C00', 95, 'Defensive End'],
+      ['L. Jackson', 'BAL', '#241773', '#fff', 8, 'Quarterback'], ['J. Jefferson', 'MIN', '#4F2683', '#FFC62F', 18, 'Wide Receiver'], ['T. Kelce', 'KC', '#E31837', '#FFB81C', 87, 'Tight End'],
+      ['J. Allen', 'BUF', '#00338D', '#fff', 17, 'Quarterback'], ['P. Mahomes', 'KC', '#E31837', '#FFB81C', 15, 'Quarterback'], ['T. Brady', 'NE', '#002244', '#fff', 12, 'Legend']],
+    hockey: [['L. Draisaitl', 'EDM', '#041E42', '#FF4C00', 29, 'Center'], ['N. Kucherov', 'TBL', '#002868', '#fff', 86, 'Right Wing'], ['I. Shesterkin', 'NYR', '#0038A8', '#fff', 31, 'Goalie'],
+      ['N. MacKinnon', 'COL', '#6F263D', '#A2AAAD', 29, 'Center'], ['A. Matthews', 'TOR', '#00205B', '#fff', 34, 'Center'], ['C. Makar', 'COL', '#6F263D', '#A2AAAD', 8, 'Defense'],
+      ['A. Ovechkin', 'WSH', '#C8102E', '#fff', 8, 'Left Wing'], ['C. McDavid', 'EDM', '#041E42', '#FF4C00', 97, 'Center'], ['W. Gretzky', 'EDM', '#041E42', '#FF4C00', 99, 'Legend']],
   };
   const CARDS = [];
-  SPORTS.forEach((sp, si) => ROSTER[sp.id].forEach(([emoji, name, pos], i) => CARDS.push({
-    id: ['bb', 'sc', 'bk', 'fb', 'hk'][si] + i, emoji, name, pos, sport: si, rarity: SLOT_RARITY[i], station: i < 8 ? STATIONS[i].id : null })));
+  SPORTS.forEach((sp, si) => ROSTER[sp.id].forEach(([name, team, color, ink, num, pos], i) => CARDS.push({
+    id: ['bb', 'sc', 'bk', 'fb', 'hk'][si] + i, name, team, color, ink, num, pos, sport: si, rarity: SLOT_RARITY[i], station: i < 8 ? STATIONS[i].id : null })));
 
   // ── Events: one is always on. Each lasts 3½ days and has its own board, prizes and a special athlete. ──
   const EVENTS = [
-    { id: 'allstar',  emoji: '⭐', name: 'All-Star Weekend', color: ['#5f3dc4', '#7950f2'], star: ['🌟', 'Star Power Sol', 'All-Star MVP'] },
-    { id: 'playoffs', emoji: '🏆', name: 'Playoff Push',     color: ['#c92a2a', '#e03131'], star: ['🧑🏿‍🦲', 'Clutch Carter', 'Playoff Hero'] },
-    { id: 'worldcup', emoji: '🌍', name: 'World Cup Fever',  color: ['#1864ab', '#1c7ed6'], star: ['🧑🏽‍🦱', 'Globetrotter Gio', 'World Star'] },
-    { id: 'winter',   emoji: '❄️', name: 'Winter Classic',   color: ['#0b7285', '#15aabf'], star: ['👩🏻‍🦳', 'Snowy Sato', 'Ice Queen'] },
-    { id: 'rivalry',  emoji: '🔥', name: 'Rivalry Week',     color: ['#d9480f', '#f76707'], star: ['😤', 'Rival Ray', 'Trash-Talk King'] },
+    { id: 'allstar',  emoji: '⭐', name: 'All-Star Weekend', color: ['#5f3dc4', '#7950f2'], star: ['K. Bryant', 'LAL', '#552583', '#FDB927', 24, 'All-Star Legend', 2] },
+    { id: 'playoffs', emoji: '🏆', name: 'Playoff Push',     color: ['#c92a2a', '#e03131'], star: ['D. Jeter', 'NYY', '#0C2340', '#fff', 2, 'Playoff Legend', 0] },
+    { id: 'worldcup', emoji: '🌍', name: 'World Cup Fever',  color: ['#1864ab', '#1c7ed6'], star: ['Z. Zidane', 'France', '#002395', '#fff', 10, 'World Cup Legend', 1] },
+    { id: 'winter',   emoji: '❄️', name: 'Winter Classic',   color: ['#0b7285', '#15aabf'], star: ['M. Lemieux', 'PIT', '#000000', '#FCB514', 66, 'Hockey Legend', 4] },
+    { id: 'rivalry',  emoji: '🔥', name: 'Rivalry Week',     color: ['#d9480f', '#f76707'], star: ['L. Bird', 'BOS', '#007A33', '#fff', 33, 'Rivalry Legend', 2] },
   ];
-  for (const ev of EVENTS) CARDS.push({ id: 'ev-' + ev.id, emoji: ev.star[0], name: ev.star[1], pos: ev.star[2], sport: null, event: ev.id, rarity: 'legendary', station: null, special: true });
+  // Event stars boost everything everywhere (no home-sport bonus); `look` is just the sport on their card.
+  for (const ev of EVENTS) { const [name, team, color, ink, num, pos, look] = ev.star;
+    CARDS.push({ id: 'ev-' + ev.id, name, team, color, ink, num, pos, sport: null, look, event: ev.id, rarity: 'legendary', station: null, special: true }); }
   const CARD = Object.fromEntries(CARDS.map((c) => [c.id, c]));
   const EVENT_EPOCH = Date.UTC(2026, 0, 5); // a Monday
   const EVENT_LENGTH = 84 * 3600e3;         // 3½ days: Monday → Thursday noon → Monday (UTC)
-  const EVENT_TIERS = 15;
+  const EVENT_TIERS = 30;
 
   // Copies needed in all to reach each athlete level (level 1 = 1 copy, level 2 = 3, level 3 = 6, …).
   const CARD_LEVELS = Array.from({ length: 25 }, (_, i) => (i + 1) * (i + 2) / 2);
@@ -189,7 +198,9 @@
     while (n > 0 && costOf(L, k, lv, n) > coins * (1 + 1e-9)) n--;
     return n;
   }
-  const coachCost = (L, k) => STATIONS[k].coach * levelScale(L);
+  // Coaches cost more when your athletes boost that money maker, so hiring one always takes some
+  // tapping and upgrading first, even late in the game with a strong roster.
+  const coachCost = (L, k, mults) => STATIONS[k].coach * levelScale(L) * (mults ? mults[STATIONS[k].id] : 1);
 
   // ── Saves ──
   function newBoard(L, event) {
@@ -276,8 +287,8 @@
     if (B.coins < c * (1 - 1e-9)) return false;
     B.coins = Math.max(0, B.coins - c); st.lv += n; return true;
   }
-  function hire(B, k) {
-    const st = B.stations[k], c = coachCost(B.L, k);
+  function hire(S, B, k) {
+    const st = B.stations[k], c = coachCost(B.L, k, S ? cardMults(S.cards, boardSport(B)) : null);
     if (st.lv <= 0 || st.coach || B.coins < c) return false;
     B.coins -= c; st.coach = true; st.run = true; return true;
   }
@@ -329,13 +340,20 @@
     return { slot, def, startsAt: EVENT_EPOCH + slot * EVENT_LENGTH, endsAt: EVENT_EPOCH + (slot + 1) * EVENT_LENGTH };
   }
   // Prize for reaching event tier i (0-based). Event athlete copies at tiers 5, 10 and 15.
+  // Prize for reaching event tier i (0-based): gems every tier, boxes along the way, the event's star at 10, 20 and 30.
   function eventReward(E, i) {
-    const r = { gems: 4 + Math.floor(Math.min(E, 80) / 3) + i, box: null, star: 0 };
-    if (i === 4 || i === 9) r.star = 1;
-    if (i === 14) r.star = 2;
-    if (i === 2 || i === 6 || i === 11) r.box = 'locker';
-    if (i === 7 || i === 13) r.box = 'big';
+    const r = { gems: 3 + Math.floor(Math.min(E, 80) / 5) + Math.floor(i / 3), box: null, star: 0 };
+    if (i === 9 || i === 19) r.star = 1;
+    if (i === 29) r.star = 2;
+    if ([2, 6, 12, 16, 22, 26].includes(i)) r.box = 'locker';
+    if ([14, 24, 28].includes(i)) r.box = 'big';
     return r;
+  }
+  // For the event leaderboard: prizes won, plus how far to the next (everyone's goals are sized to their level, so this is fair).
+  function eventScore(S) {
+    const ev = S.event; if (!ev) return 0;
+    const goals = eventGoals(ev.E), prev = goals[ev.tier - 1] || 0, next = goals[ev.tier];
+    return ev.tier + (next ? Math.max(0, Math.min(0.999, (ev.board.earned - prev) / (next - prev))) : 0);
   }
   // Start this slot's event (with goals sized to how far the player is) when it's a new one.
   // Returns the prizes the old event still owed (tiers reached but not yet given), if any.
@@ -424,7 +442,7 @@
     leagueOf, milestonesHit, nextMilestone, cardLevel, cardCopiesForNext, cardBoost, cardMults, stationCount, levelScale, levelInfo, tasksFor, eventGoals,
     teamName, stationInfo, boardSport, profitAt, costOf, maxAffordable, coachCost, newBoard, newGame, migrate, further, progressScore,
     advance, advanceBoard, awayRate, tap, buyCount, buy, hire, taskProgress, taskDone, visibleTasks, taskReward, levelReward, claimTask,
-    levelComplete, nextLevel, seasonsBySport, eventSlot, eventInfo, eventReward, ensureEvent, eventTierProgress, grantEventTiers,
+    levelComplete, nextLevel, seasonsBySport, eventSlot, eventInfo, eventReward, eventScore, ensureEvent, eventTierProgress, grantEventTiers,
     rollCards, openBox, buyBox, claimFreeBox, startHype, timeWarp, athletesOwned, niceNum, fmt, fmtTime };
   if (typeof module === 'object' && module.exports) module.exports = FF; else root.FF = FF;
 })(typeof window !== 'undefined' ? window : globalThis);
