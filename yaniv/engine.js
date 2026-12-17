@@ -108,7 +108,7 @@
         stats: { rounds: 0, yanivs: 0, assafs: 0, assafed: 0, halved: 0 },
       })),
       round: 0, phase: 'play', cur: 0, turns: 0,
-      deck: [], pile: [], last: [], lastMove: null, known: [],
+      deck: [], pile: [], last: [], lastMove: null, moves: [], known: [],
       result: null, history: [], log: [], winner: null,
     };
     dealRound(S, Math.floor(Math.random() * players.length));
@@ -123,7 +123,7 @@
     S.last = [S.deck.shift()];
     S.known = S.players.map(() => []);
     S.cur = S.players[starter].out ? nextSeat(S, starter) : starter;
-    S.turns = 0; S.lastMove = null; S.result = null; S.phase = 'play';
+    S.turns = 0; S.lastMove = null; S.moves = []; S.result = null; S.phase = 'play';
     log(S, `Round ${S.round}: ${S.players[S.cur].name} goes first.`);
   }
 
@@ -198,7 +198,11 @@
     S.pile.push(...old.filter((x) => x !== took));
     if (took != null) P.hand = sortHand(P.hand.concat([took]));
     S.last = c.order;
-    S.lastMove = { seat: k, threw: c.order, kind: c.kind, took: fromPile ? took : 'deck', n: S.turns + 1 };
+    // from: whose throw the taken card came from (null = the first card of the round)
+    const from = S.lastMove ? S.lastMove.seat : null;
+    S.lastMove = { seat: k, threw: c.order, kind: c.kind, took: fromPile ? took : 'deck', from: fromPile ? from : null, n: S.turns + 1 };
+    if (!S.moves) S.moves = [];
+    S.moves.push(S.lastMove);
     log(S, `${P.name} threw ${c.order.map(name).join(' ')}${fromPile ? ` and took ${name(took)}` : ' and took from the deck'}.`);
     S.turns++;
     S.cur = nextSeat(S, k);
