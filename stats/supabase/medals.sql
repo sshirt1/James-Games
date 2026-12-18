@@ -151,10 +151,12 @@ special (game, field, min, name, ico, need, tier, sort) as (values
   ('franchisefrenzy', 'athletes', 10, 'Scout', '🔭', 'Collect 10 star athletes', 1, 8),
   ('franchisefrenzy', 'athletes', 25, 'Talent Hunter', '🧑‍🤝‍🧑', 'Collect 25 star athletes', 2, 9),
   ('franchisefrenzy', 'athletes', 45, 'Full Roster', '📋', 'Collect 45 star athletes', 3, 10),
-  ('franchisefrenzy', 'athletes', 50, 'Every Star', '🌟', 'Collect all 50 star athletes, event stars too', 4, 11),
-  ('franchisefrenzy', 'events', 1, 'Event Rookie', '🎉', 'Win a prize in a Franchise Frenzy event', 1, 12),
-  ('franchisefrenzy', 'events', 10, 'Event Regular', '🎪', 'Win prizes in 10 events', 2, 13),
-  ('franchisefrenzy', 'events', 30, 'Event Legend', '🎆', 'Win prizes in 30 events', 3, 14)),
+  ('franchisefrenzy', 'athletes', 50, 'Star Collector', '⭐', 'Collect 50 star athletes', 3, 11),
+  ('franchisefrenzy', 'athletes', 75, 'All-Star Roster', '🏅', 'Collect 75 star athletes', 4, 12),
+  ('franchisefrenzy', 'athletes', 95, 'Every Star', '🌟', 'Collect all 95 star athletes: Hall of Famers and event stars too', 4, 13),
+  ('franchisefrenzy', 'events', 1, 'Event Rookie', '🎉', 'Win a prize in a Franchise Frenzy event', 1, 14),
+  ('franchisefrenzy', 'events', 10, 'Event Regular', '🎪', 'Win prizes in 10 events', 2, 15),
+  ('franchisefrenzy', 'events', 30, 'Event Legend', '🎆', 'Win prizes in 30 events', 3, 16)),
 all_defs as (
   select g.game, g.fn, c.field, c.min, c.name, c.ico, format(c.need, g.title) as need, c.tier, c.sort from games g cross join common c
   union all
