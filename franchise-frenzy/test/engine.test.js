@@ -16,7 +16,14 @@ const n = FF.maxAffordable(0, 0, 10, 500); assert(FF.costOf(0, 0, 10, n) <= 500 
 assert.equal(FF.nextMilestone(1000), 1100); assert.equal(FF.milestonesHit(1250), 17 + 2);
 
 // Coaches run by themselves, and Hype stops on time
-S = FF.newGame(0); B = S.main; B.coins = 999; assert(!FF.hire(S, B, 0)); B.coins = 1000; assert(FF.hire(S, B, 0)); assert.equal(B.coins, 0);
+S = FF.newGame(0); B = S.main; const cc = FF.bCoach(S, B, 0); assert(cc > 0);
+B.coins = cc - 1; assert(!FF.hire(S, B, 0)); B.coins = cc; assert(FF.hire(S, B, 0)); assert.equal(B.coins, 0);
+// each level has its own prices: later money makers earn on a much bigger scale
+for (let L = 0; L < FF.TUNED + 20; L++) {
+  const p = FF.pricesFor({ L }), n = FF.stationCount(L), rate = (k) => p.tier[k] * FF.STATIONS[k].profit / FF.STATIONS[k].time;
+  for (let k = 1; k < n; k++) assert(rate(k) >= rate(k - 1) * 0.4, `L${L} station ${k} isn't much weaker`);
+  assert(rate(n - 1) > rate(0) * 1e3, `L${L} the last money maker is much bigger`);
+}
 FF.advance(S, 5000, 5000); assert.equal(B.earned, 5);
 S.hypeUntil = 7000; FF.advance(S, 4000, 9000); assert.equal(B.earned, 5 + 2 * 2 + 2);
 
@@ -76,8 +83,8 @@ ev.board.earned = FF.eventGoals(3)[12];
 const owed = FF.ensureEvent(S, info.endsAt + 1);
 assert.equal(owed.length, 3); assert.notEqual(S.event.slot, ev.slot);
 // event board stops when the event ends
-S.cards = {}; S.event.board.coins = 1e6; FF.hire(S, S.event.board, 0); S.event.board.coins = 0;
-const e2 = S.event; FF.advance(S, 10000, e2.endsAt + 5000); assert.equal(e2.board.earned, 5);
+S.cards = {}; S.event.board.coins = FF.bCoach(S, S.event.board, 0); assert(FF.hire(S, S.event.board, 0));
+const e2 = S.event, per = FF.bProfit(e2.board, 0, 1, FF.cardMults({}, null)); FF.advance(S, 10000, e2.endsAt + 5000); assert.equal(e2.board.earned, 5 * per);
 
 // Which save is further along
 const a = FF.newGame(0), b = FF.newGame(0); b.level = 2;

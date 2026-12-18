@@ -123,7 +123,7 @@ function tileHTML(B, k) {
   const s = FF.stationInfo(B, k), st = B.stations[k];
   if (st.lv <= 0) {
     return `<div class="st-top"><span class="em">${s.emoji}</span><div><b>${s.name}</b><small>🔒 Not open yet</small></div></div>
-      <button class="lockbtn" data-open="${k}">🔓 Open · 🪙 ${fmt(FF.costOf(B.L, k, 0, 1))}</button>`;
+      <button class="lockbtn" data-open="${k}">🔓 Open · 🪙 ${fmt(FF.bCost(B, k, 0, 1))}</button>`;
   }
   return `<div class="st-top"><span class="em">${s.emoji}</span><div><b>${s.name}</b><small data-f="lv"></small></div><span class="coachbadge" data-f="coach"></span></div>
     <button class="tapzone" data-tap="${k}"><span class="fill" data-f="fill"></span><span class="txt"><span data-f="profit"></span><span data-f="time"></span></span></button>
@@ -144,10 +144,10 @@ function renderTiles(force) {
     }
     if (state === 'locked') {
       t.el.classList.toggle('hiddenlock', k > firstLocked);
-      t.el.querySelector('.lockbtn').disabled = B.coins < FF.costOf(B.L, k, 0, 1);
+      t.el.querySelector('.lockbtn').disabled = B.coins < FF.bCost(B, k, 0, 1);
       return;
     }
-    const s = FF.STATIONS[k], f = t.f, profit = FF.profitAt(B.L, k, st.lv, mults) * hype;
+    const s = FF.STATIONS[k], f = t.f, profit = FF.bProfit(B, k, st.lv, mults) * hype;
     const nm = FF.nextMilestone(st.lv), prevM = Math.max(0, ...FF.MILESTONES.filter((m) => m <= st.lv), st.lv >= 1000 ? Math.floor(st.lv / 100) * 100 : 0);
     const stars = FF.milestonesHit(st.lv);
     f.lv.textContent = `Level ${st.lv}` + (stars ? ` · ⭐×${stars > 30 ? '2^' + stars : 2 ** stars}` : '');
@@ -160,12 +160,12 @@ function renderTiles(force) {
     f.fill.style.transform = `scaleX(${fast ? 1 : st.run || st.coach ? st.prog : 0})`;
     f.msTxt.textContent = `⭐ ×2 at ${nm}`;
     f.msBar.style.width = Math.min(100, (st.lv - prevM) / (nm - prevM) * 100) + '%';
-    const n = FF.buyCount(S, B, k), c = FF.costOf(B.L, k, st.lv, n);
+    const n = FF.buyCount(S, B, k), c = FF.bCost(B, k, st.lv, n);
     f.upTxt.textContent = `⬆️ +${n}`;
     f.upCost.textContent = '🪙 ' + fmt(c);
     f.upBtn.disabled = B.coins < c * (1 - 1e-9);
     f.hireBtn.classList.toggle('hidden', st.coach);
-    const cc = FF.coachCost(B.L, k, mults);
+    const cc = FF.bCoach(S, B, k);
     f.hireCost.textContent = '🪙 ' + fmt(cc);
     f.hireBtn.disabled = B.coins < cc;
   });
@@ -196,6 +196,41 @@ function taskText(B, task) {
   return ['❓', ''];
 }
 let sideSig = '';
+/* How fast coins are coming in (over the last minute, or what the coaches make), for "about how long" hints. */
+const speedLog = { main: [], event: [] };
+function trackSpeed(now) {
+  for (const [key, B] of [['main', S.main], ['event', eventOn() ? S.event.board : null]]) {
+    const log = speedLog[key];
+    if (!B) { log.length = 0; continue; }
+    if (log.length && (log[log.length - 1].B !== B || B.earned < log[log.length - 1].e)) log.length = 0; // a new board
+    log.push({ t: now, e: B.earned, B });
+    while (log.length > 2 && now - log[0].t > 60e3) log.shift();
+  }
+}
+function speedOf(B) {
+  const log = speedLog[B.event ? 'event' : 'main'], coached = FF.awayRate(S, B) * (Date.now() < S.hypeUntil ? 2 : 1);
+  if (log.length < 2 || log[log.length - 1].t - log[0].t < 5e3) return coached;
+  const a = log[0], b = log[log.length - 1];
+  return Math.max(coached, (b.e - a.e) / ((b.t - a.t) / 1000));
+}
+// Coins still needed for a task: earning counts everything earned, the rest need coins in hand.
+function coinsNeeded(B, task) {
+  if (FF.taskDone(B, task)) return 0;
+  if (task.t === 'earn') return task.n - B.earned;
+  const st = B.stations[task.s]; if (!st) return 0;
+  let c = 0;
+  if (task.t === 'open') c = FF.bCost(B, task.s, 0, 1);
+  if (task.t === 'level') c = FF.bCost(B, task.s, st.lv, task.n - st.lv);
+  if (task.t === 'coach') c = (st.lv > 0 ? 0 : FF.bCost(B, task.s, 0, 1)) + FF.bCoach(S, B, task.s);
+  return c - B.coins;
+}
+function etaText(B, need, spend) {
+  if (!(need > 0)) return spend ? '✅ You have the coins!' : '';
+  const v = speedOf(B), more = spend ? `🪙 ${fmt(need)} more · ` : '';
+  if (!(v > 0)) return more + '⏱️ Tap or hire coaches to earn';
+  const sec = need / v;
+  return more + (sec > 365 * 86400 ? '⏱️ Over a year at this speed: upgrade!' : `⏱️ About ${fmtTime(sec * 1000)} at this speed`);
+}
 // Events run on one schedule for everyone: Monday 00:00 → Thursday 12:00 → Monday 00:00 (UTC), shown in local time.
 function whenText(info) {
   const f = (t) => new Date(t).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' });
@@ -214,13 +249,17 @@ function renderSide(force) {
         <p class="away">${done} of ${tasks.length} tasks done · 🏆 ${S.trophies}</p></button>
       <div class="panel tasks"><h3>📋 Season tasks</h3>${vis.map((i) => {
         const task = tasks[i], [ic, txt] = taskText(B, task), ok = FF.taskDone(B, task), r = FF.taskReward(S.level, i);
-        return `<div class="task" data-task="${i}"><div class="ti">${ic}</div><div class="tt">${esc(txt)}<div class="meter"><i data-tm="${i}"></i></div></div>
+        return `<div class="task" data-task="${i}"><div class="ti">${ic}</div><div class="tt">${esc(txt)}<div class="meter"><i data-tm="${i}"></i></div><div class="eta" data-eta="${i}"></div></div>
           <button class="${ok ? 'go' : ''}" data-claim="${i}">${ok ? '✅ Get' : ''}<br>💎${r.gems}${r.box ? ' 🎁' : ''}</button></div>`;
       }).join('')}
       ${FF.levelComplete(S) ? `<button class="winbtn" data-win>🏆 Win the season!</button>` : ''}</div>
       <div class="panel away" id="awayInfo"></div>`;
   }
-  vis.forEach((i) => { const m = document.querySelector(`[data-tm="${i}"]`); if (m) m.style.width = FF.taskProgress(B, tasks[i]) * 100 + '%'; });
+  vis.forEach((i) => {
+    const m = document.querySelector(`[data-tm="${i}"]`); if (m) m.style.width = FF.taskProgress(B, tasks[i]) * 100 + '%';
+    const e = document.querySelector(`[data-eta="${i}"]`), t = tasks[i];
+    if (e) e.textContent = FF.taskDone(B, t) ? '' : etaText(B, coinsNeeded(B, t), t.t !== 'earn');
+  });
   const ar = FF.awayRate(S, B), ai = $('awayInfo');
   if (ai) ai.innerHTML = ar > 0 ? `🧢 Coaches earn <b>🪙 ${fmt(ar)}</b>/sec, even while you're away (up to 12 hours).`
     : '🧢 Hire coaches and your money makers run by themselves, even when the game is closed!';
@@ -240,11 +279,16 @@ function renderEventSide(force) {
         const r = FF.eventReward(ev.E, i), got = i < tp.given;
         return `<div class="tier${got ? ' got' : i === tp.given ? ' next' : ''}${r.star ? ' startier' : ''}"><span class="tn">${got ? '✅' : i + 1}</span><span class="tg">🪙 ${fmt(g)}</span>
           <span class="tr">💎${r.gems}${r.box ? ' ' + FF.BOXES[r.box].emoji : ''}${r.star ? ` ⭐${esc(star.name)}${r.star > 1 ? ' ×' + r.star : ''}` : ''}</span>
-          ${i === tp.given ? `<span class="meter"><i id="tierMeter"></i></span>` : ''}</div>`;
+          ${i === tp.given ? `<span class="meter"><i id="tierMeter"></i></span><span class="eta" id="tierEta"></span>` : ''}</div>`;
       }).join('')}</div></div>
       <div class="panel away" id="awayInfo"></div>`;
   }
   const tm = $('tierMeter'); if (tm && tp.next) tm.style.width = Math.min(100, B.earned / tp.next * 100) + '%';
+  const te = $('tierEta');
+  if (te && tp.next) {
+    const need = tp.next - B.earned, v = speedOf(B);
+    te.textContent = v > 0 && need / v * 1000 > info.endsAt - Date.now() ? `⏱️ Not before the event ends at this speed: upgrade!` : etaText(B, need);
+  }
   const left = $('evLeft'); if (left) left.textContent = fmtTime(info.endsAt - Date.now());
   const ar = FF.awayRate(S, B), ai = $('awayInfo');
   if (ai) ai.innerHTML = ar > 0 ? `🧢 Event coaches earn <b>🪙 ${fmt(ar)}</b>/sec while you're away.` : '🧢 Coaches work in events too!';
@@ -435,8 +479,9 @@ function howSheet() {
   sheet(`<h2>❓ How to play</h2>
     <div class="shoprow"><span class="se">👆</span><div><b>Tap</b><small>Tap a money maker to earn coins.</small></div></div>
     <div class="shoprow"><span class="se">⬆️</span><div><b>Upgrade</b><small>Spend coins to earn more. Every ⭐ milestone doubles the money. Change how many you buy with the Buy button.</small></div></div>
+    <div class="shoprow"><span class="se">🔓</span><div><b>New money makers</b><small>They open one by one over the season. Each one earns way more than the ones before, so it takes over.</small></div></div>
     <div class="shoprow"><span class="se">🧢</span><div><b>Coaches</b><small>Hire a coach and it runs by itself, even when the game is closed (up to 12 hours).</small></div></div>
-    <div class="shoprow"><span class="se">📋</span><div><b>Seasons</b><small>Finish every task to win the season. Your franchise moves to the next sport and, every 5 levels, a bigger league. It never ends!</small></div></div>
+    <div class="shoprow"><span class="se">📋</span><div><b>Seasons</b><small>Finish every task to win the season. ⏱️ shows about how long a task or event prize will take at your speed right now. Your franchise moves to the next sport and, every 5 levels, a bigger league. It never ends!</small></div></div>
     <div class="shoprow"><span class="se">🧑‍🤝‍🧑</span><div><b>Star athletes</b><small>Real stars from 🎁 boxes (a free one every 4 hours). They stay forever, boost a money maker in every level, and count double in their own sport. The more they boost a money maker, the more its coach costs.</small></div></div>
     <div class="shoprow"><span class="se">🎉</span><div><b>Events</b><small>From level 3 there's always an event, 3½ days each on the same schedule for everyone, with its own stadium, 30 prizes, a legend to win, and its own leaderboard.</small></div></div>
     <div class="shoprow"><span class="se">📣</span><div><b>Hype</b><small>Double money for 1 hour, every 4 hours. No ads, ever.</small></div></div>
@@ -599,11 +644,11 @@ function frame() {
     const B = board(), done = B.event ? r.event.done : r.done;
     if (done.length) {
       const mults = FF.cardMults(S.cards, sportOfBoard(B)), hype = now < S.hypeUntil ? 2 : 1;
-      for (const k of done) if (FF.STATIONS[k].time >= 1 || !B.stations[k].coach) pop(k, FF.profitAt(B.L, k, B.stations[k].lv, mults) * hype);
+      for (const k of done) if (FF.STATIONS[k].time >= 1 || !B.stations[k].coach) pop(k, FF.bProfit(B, k, B.stations[k].lv, mults) * hype);
     }
   }
   if (now - lastUi > 250) {
-    lastUi = now; checkEvents();
+    lastUi = now; checkEvents(); trackSpeed(now);
     if (playing) { renderTop(); renderSide(); renderTabs(); }
   }
   if (playing) renderTiles();
