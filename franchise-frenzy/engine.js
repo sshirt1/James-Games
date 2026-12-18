@@ -507,13 +507,16 @@
   }
   const athletesOwned = (S) => CARDS.filter((c) => (S.cards[c.id] || 0) > 0).length;
 
-  // ── Numbers: 1.2K, 3.4M, 5.6B … ──
-  const UNITS = ['', 'K', 'M', 'B', 'T', 'Qa', 'Qi', 'Sx', 'Sp', 'Oc', 'No', 'Dc', 'Ud', 'Dd', 'Td', 'Qad', 'Qid', 'Sxd', 'Spd', 'Ocd', 'Nod', 'Vg'];
+  // ── Numbers: 1.2K, 3.4M, 5.6B, 7.8T, 9AA … ──
+  // After T come letter pairs: AA, AB, … AZ, BA, … (each one ×1000), all the way to ZZ.
+  const A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+  const UNITS = ['', 'K', 'M', 'B', 'T'];
+  for (const x of A) for (const y of A) UNITS.push(x + y);
   function fmt(n) {
     if (!isFinite(n)) return '∞';
     if (n < 1000) return n < 10 && n % 1 ? n.toFixed(1) : String(Math.floor(n));
     const u = Math.floor(Math.log10(n) / 3); if (u >= UNITS.length) return n.toExponential(2).replace('+', '');
-    const v = n / Math.pow(1000, u);
+    const v = n / Math.pow(1000, u) * (1 + 1e-12); // (so 2.3 doesn't show as 2.29)
     return (v >= 100 ? Math.floor(v) : v >= 10 ? (Math.floor(v * 10) / 10) : (Math.floor(v * 100) / 100)) + UNITS[u];
   }
   function fmtTime(ms) {

@@ -113,5 +113,5 @@ assert.equal(FF.further(a, b), b); a.level = 2; a.lifetime = 9; assert.equal(FF.
 const old = { v: 1, level: 3, coins: 5, earned: 9, claimed: [true], stations: [{ lv: 4, prog: 0, run: false, coach: true }], gems: 10, trophies: 3, cards: { hank: 2 }, boxes: { locker: 0, big: 1 } };
 const m = FF.migrate(old); assert.equal(m.v, 2); assert.equal(m.level, 3); assert.equal(m.main.stations[0].lv, 4); assert.equal(m.gems, 20); assert.equal(m.trophies, 3);
 
-assert.equal(FF.fmt(1234), '1.23K'); assert.equal(FF.fmt(5), '5'); assert.equal(FF.fmt(2.5e9), '2.5B');
+assert.equal(FF.fmt(1234), '1.23K'); assert.equal(FF.fmt(4.5e12), '4.5T'); assert.equal(FF.fmt(1e15), '1AA'); assert.equal(FF.fmt(2.3e18), '2.3AB'); assert.equal(FF.fmt(1e93), '1BA'); assert.equal(FF.fmt(1.5e300), '1.5DR'); assert.equal(FF.fmt(5), '5'); assert.equal(FF.fmt(2.5e9), '2.5B');
 console.log('franchise-frenzy engine: all tests passed');
