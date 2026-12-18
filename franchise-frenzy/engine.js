@@ -151,9 +151,18 @@
   function eventGoals(E) {
     const have = DATA.events.length; if (!have) return [];
     const { T, cycles } = templateOf(E, have);
-    const goals = DATA.events[T].map((n) => cycles ? niceNum(n * levelScale(E) / levelScale(T) * Math.pow(DATA.eventGrow, cycles)) : n);
+    const goals = DATA.events[T].goals.map((n) => cycles ? niceNum(n * levelScale(E) / levelScale(T) * Math.pow(DATA.eventGrow, cycles)) : n);
     for (let i = 1; i < goals.length; i++) if (goals[i] <= goals[i - 1]) goals[i] = niceNum(goals[i - 1] * 1.15);
     return goals;
+  }
+  // Each level (and event) has its own prices: tier[k] multiplies money maker k's prices AND profits,
+  // so each new one is on a bigger scale than the last and takes over; coach[k] multiplies its coach's price.
+  // tools/tune.js picks them so money makers open spread across the level, each coach some time later.
+  const NO_PRICES = { tier: [1, 1, 1, 1, 1, 1, 1, 1], coach: [1, 1, 1, 1, 1, 1, 1, 1] };
+  function pricesFor(B) {
+    const list = B.event ? DATA.events : DATA.levels; if (!list.length) return NO_PRICES;
+    const d = list[templateOf(B.L, list.length).T];
+    return d && d.tier ? d : NO_PRICES;
   }
   const niceNum = (n) => { if (n < 100) return Math.floor(n); const e = Math.floor(Math.log10(n)) - 1; return Number(Math.floor(n / Math.pow(10, e)) + 'e' + e); };
   function levelInfo(L) {
@@ -182,25 +191,30 @@
     return m;
   }
   // Money for one run of station k at level lv (without Hype).
-  function profitAt(L, k, lv, mults) {
+  // (tm: the level's price tier for this money maker, see pricesFor)
+  function profitAt(L, k, lv, mults, tm = 1) {
     if (lv <= 0) return 0;
-    return STATIONS[k].profit * levelScale(L) * lv * Math.pow(2, milestonesHit(lv)) * (mults ? mults[STATIONS[k].id] : 1);
+    return STATIONS[k].profit * tm * levelScale(L) * lv * Math.pow(2, milestonesHit(lv)) * (mults ? mults[STATIONS[k].id] : 1);
   }
   // Price to buy n more levels from level lv.
-  function costOf(L, k, lv, n) {
-    const s = STATIONS[k], g = s.grow, first = s.cost * levelScale(L) * Math.pow(g, lv);
+  function costOf(L, k, lv, n, tm = 1) {
+    const s = STATIONS[k], g = s.grow, first = s.cost * tm * levelScale(L) * Math.pow(g, lv);
     return first * (Math.pow(g, n) - 1) / (g - 1);
   }
-  function maxAffordable(L, k, lv, coins) {
-    const s = STATIONS[k], g = s.grow, first = s.cost * levelScale(L) * Math.pow(g, lv);
+  function maxAffordable(L, k, lv, coins, tm = 1) {
+    const s = STATIONS[k], g = s.grow, first = s.cost * tm * levelScale(L) * Math.pow(g, lv);
     if (coins < first) return 0;
     let n = Math.floor(Math.log(coins * (g - 1) / first + 1) / Math.log(g));
-    while (n > 0 && costOf(L, k, lv, n) > coins * (1 + 1e-9)) n--;
+    while (n > 0 && costOf(L, k, lv, n, tm) > coins * (1 + 1e-9)) n--;
     return n;
   }
   // Coaches cost more when your athletes boost that money maker, so hiring one always takes some
   // tapping and upgrading first, even late in the game with a strong roster.
-  const coachCost = (L, k, mults) => STATIONS[k].coach * levelScale(L) * (mults ? mults[STATIONS[k].id] : 1);
+  const coachCost = (L, k, mults, cm = 1) => STATIONS[k].coach * cm * levelScale(L) * (mults ? mults[STATIONS[k].id] : 1);
+  // The same, for a board (using its level's or event's prices).
+  const bProfit = (B, k, lv, mults) => profitAt(B.L, k, lv, mults, pricesFor(B).tier[k]);
+  const bCost = (B, k, lv, n) => costOf(B.L, k, lv, n, pricesFor(B).tier[k]);
+  const bCoach = (S, B, k) => coachCost(B.L, k, cardMults(S.cards, boardSport(B)), pricesFor(B).coach[k]);
 
   // ── Saves ──
   function newBoard(L, event) {
@@ -245,7 +259,7 @@
     for (const [ms, hype] of parts) {
       B.stations.forEach((st, k) => {
         if (st.lv <= 0 || (!st.coach && !st.run)) return;
-        const t = STATIONS[k].time * 1000, p = profitAt(B.L, k, st.lv, mults) * hype;
+        const t = STATIONS[k].time * 1000, p = bProfit(B, k, st.lv, mults) * hype;
         st.prog += ms / t;
         if (st.coach) {
           const runs = Math.floor(st.prog); st.prog -= runs; st.run = true;
@@ -271,24 +285,24 @@
   // Coins per second from coached stations (what a board earns while you're away).
   function awayRate(S, B) {
     const mults = cardMults(S.cards, boardSport(B));
-    return B.stations.reduce((sum, st, k) => sum + (st.coach && st.lv > 0 ? profitAt(B.L, k, st.lv, mults) / STATIONS[k].time : 0), 0);
+    return B.stations.reduce((sum, st, k) => sum + (st.coach && st.lv > 0 ? bProfit(B, k, st.lv, mults) / STATIONS[k].time : 0), 0);
   }
 
   function tap(B, k) { const st = B.stations[k]; if (st.lv > 0 && !st.coach && !st.run) { st.run = true; st.prog = 0; return true; } return false; }
   function buyCount(S, B, k) {
     const st = B.stations[k], mode = S.buy;
     if (st.lv === 0) return 1;
-    if (mode === 'max') return Math.max(1, maxAffordable(B.L, k, st.lv, B.coins));
+    if (mode === 'max') return Math.max(1, maxAffordable(B.L, k, st.lv, B.coins, pricesFor(B).tier[k]));
     if (mode === 'next') return nextMilestone(st.lv) - st.lv;
     return mode;
   }
   function buy(S, B, k, n = buyCount(S, B, k)) {
-    const st = B.stations[k], c = costOf(B.L, k, st.lv, n);
+    const st = B.stations[k], c = bCost(B, k, st.lv, n);
     if (B.coins < c * (1 - 1e-9)) return false;
     B.coins = Math.max(0, B.coins - c); st.lv += n; return true;
   }
   function hire(S, B, k) {
-    const st = B.stations[k], c = coachCost(B.L, k, S ? cardMults(S.cards, boardSport(B)) : null);
+    const st = B.stations[k], c = bCoach(S, B, k);
     if (st.lv <= 0 || st.coach || B.coins < c) return false;
     B.coins -= c; st.coach = true; st.run = true; return true;
   }
@@ -440,7 +454,7 @@
   const FF = { SPORTS, LEAGUES, CITIES, MASCOTS, STATIONS, MILESTONES, RARITY, CARDS, CARD, CARD_LEVELS, BOXES, EVENTS, EVENT_LENGTH, EVENT_TIERS,
     FREE_BOX_EVERY, HYPE_LENGTH, HYPE_EVERY, AWAY_CAP, WARP, TUNED,
     leagueOf, milestonesHit, nextMilestone, cardLevel, cardCopiesForNext, cardBoost, cardMults, stationCount, levelScale, levelInfo, tasksFor, eventGoals,
-    teamName, stationInfo, boardSport, profitAt, costOf, maxAffordable, coachCost, newBoard, newGame, migrate, further, progressScore,
+    teamName, stationInfo, boardSport, profitAt, costOf, maxAffordable, coachCost, pricesFor, bProfit, bCost, bCoach, newBoard, newGame, migrate, further, progressScore,
     advance, advanceBoard, awayRate, tap, buyCount, buy, hire, taskProgress, taskDone, visibleTasks, taskReward, levelReward, claimTask,
     levelComplete, nextLevel, seasonsBySport, eventSlot, eventInfo, eventReward, eventScore, ensureEvent, eventTierProgress, grantEventTiers,
     rollCards, openBox, buyBox, claimFreeBox, startHype, timeWarp, athletesOwned, niceNum, fmt, fmtTime };
