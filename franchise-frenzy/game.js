@@ -200,22 +200,36 @@ function taskText(B, task) {
   return ['❓', ''];
 }
 let sideSig = '';
-/* How fast coins are coming in (over the last minute, or what the coaches make), for "about how long" hints. */
-const speedLog = { main: [], event: [] };
-function trackSpeed(now) {
-  for (const [key, B] of [['main', S.main], ['event', eventOn() ? S.event.board : null]]) {
-    const log = speedLog[key];
-    if (!B) { log.length = 0; continue; }
-    if (log.length && (log[log.length - 1].B !== B || B.earned < log[log.length - 1].e)) log.length = 0; // a new board
-    log.push({ t: now, e: B.earned, B });
-    while (log.length > 2 && now - log[0].t > 60e3) log.shift();
+/* How fast coins are coming in, for "about how long" hints: what the coaches make (a steady average, so
+   money makers that pay out in big chunks every few minutes don't make it jump), plus your taps in the last minute. */
+const tapLog = { main: [], event: [] };
+function trackTaps(r, now) {
+  for (const [key, B, done] of [['main', S.main, r.done], ['event', eventOn() ? S.event.board : null, r.event.done]]) {
+    const log = tapLog[key];
+    if (B && done.length) {
+      const mults = FF.boostMults(S, sportOfBoard(B));
+      for (const k of done) if (!B.stations[k].coach) log.push({ t: now, c: FF.bProfit(B, k, B.stations[k].lv, mults), B });
+    }
+    while (log.length && (now - log[0].t > 60e3 || log[0].B !== B)) log.shift();
   }
 }
-function speedOf(B) {
-  const log = speedLog[B.event ? 'event' : 'main'], coached = FF.awayRate(S, B) * (Date.now() < S.hypeUntil ? 2 : 1);
-  if (log.length < 2 || log[log.length - 1].t - log[0].t < 5e3) return coached;
-  const a = log[0], b = log[log.length - 1];
-  return Math.max(coached, (b.e - a.e) / ((b.t - a.t) / 1000));
+// Coins a second from your taps in the last minute (without Hype).
+function tapRate(B) {
+  const taps = tapLog[B.event ? 'event' : 'main'].filter((x) => x.B === B);
+  return taps.length ? taps.reduce((a, x) => a + x.c, 0) / Math.max(20, (Date.now() - taps[0].t) / 1000) : 0;
+}
+// Seconds until `need` more coins come in: each coach pays when its bar fills (so this counts down
+// smoothly even when a big money maker pays only every few minutes), plus your taps, with double
+// money for the Hype time that's left.
+function etaSeconds(B, need) {
+  const mults = FF.boostMults(S, sportOfBoard(B)), h = Math.max(0, (S.hypeUntil - Date.now()) / 1000), tr = tapRate(B);
+  const runs = B.stations.map((st, k) => (st.coach && st.lv > 0 ? { p: FF.bProfit(B, k, st.lv, mults), T: FF.STATIONS[k].time, prog: st.prog || 0 } : null)).filter(Boolean);
+  if (!runs.length && !(tr > 0)) return Infinity;
+  const by = (x) => runs.reduce((a, r) => a + r.p * Math.floor(r.prog + x / r.T), 0) + tr * x; // coins by x seconds from now
+  const earned = (t) => by(t) + by(Math.min(t, h));                                              // the Hype part counts twice
+  let hi = 1; while (earned(hi) < need) { hi *= 2; if (hi > 400 * 86400) return 1e12; } // over a year
+  let lo = 0; for (let n = 0; n < 40 && hi - lo > 0.5; n++) { const mid = (lo + hi) / 2; if (earned(mid) >= need) hi = mid; else lo = mid; }
+  return hi;
 }
 // Coins still needed for a task: earning counts everything earned, the rest need coins in hand.
 function coinsNeeded(B, task) {
@@ -230,9 +244,8 @@ function coinsNeeded(B, task) {
 }
 function etaText(B, need, spend) {
   if (!(need > 0)) return spend ? '✅ You have the coins!' : '';
-  const v = speedOf(B), more = spend ? `🪙 ${fmt(need)} more · ` : '';
-  if (!(v > 0)) return more + '⏱️ Tap or hire coaches to earn';
-  const sec = need / v;
+  const sec = etaSeconds(B, need), more = spend ? `🪙 ${fmt(need)} more · ` : '';
+  if (!isFinite(sec)) return more + '⏱️ Tap or hire coaches to earn';
   return more + (sec > 365 * 86400 ? '⏱️ Over a year at this speed: upgrade!' : `⏱️ About ${fmtTime(sec * 1000)} at this speed`);
 }
 // Events run on one schedule for everyone: Monday 00:00 → Thursday 12:00 → Monday 00:00 (UTC), shown in local time.
@@ -290,8 +303,8 @@ function renderEventSide(force) {
   const tm = $('tierMeter'); if (tm && tp.next) tm.style.width = Math.min(100, B.earned / tp.next * 100) + '%';
   const te = $('tierEta');
   if (te && tp.next) {
-    const need = tp.next - B.earned, v = speedOf(B);
-    te.textContent = v > 0 && need / v * 1000 > info.endsAt - Date.now() ? `⏱️ Not before the event ends at this speed: upgrade!` : etaText(B, need);
+    const need = tp.next - B.earned, sec = etaSeconds(B, need);
+    te.textContent = isFinite(sec) && sec * 1000 > info.endsAt - Date.now() ? `⏱️ Not before the event ends at this speed: upgrade!` : etaText(B, need);
   }
   const left = $('evLeft'); if (left) left.textContent = fmtTime(info.endsAt - Date.now());
   const ar = FF.awayRate(S, B), ai = $('awayInfo');
@@ -697,6 +710,7 @@ let lastUi = 0, lastSave = Date.now();
 function frame() {
   const now = Date.now();
   const r = catchUp(now);
+  if (r && r.done) trackTaps(r, now);
   if (r && playing) {
     const B = board(), done = B.event ? r.event.done : r.done;
     if (done.length) {
@@ -705,7 +719,7 @@ function frame() {
     }
   }
   if (now - lastUi > 250) {
-    lastUi = now; checkEvents(); trackSpeed(now);
+    lastUi = now; checkEvents();
     if (playing) { renderTop(); renderSide(); renderTabs(); }
   }
   if (playing) renderTiles();
