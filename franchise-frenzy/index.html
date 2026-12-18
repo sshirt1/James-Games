@@ -7,7 +7,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#14213d">
 <title>Franchise Frenzy</title>
-<meta name="claude:search" content="Franchise Frenzy is an idle tap-and-upgrade sports team tycoon game for kids, with no ads. You run a sports team's money makers (Ticket Booth, Snack Stand, Team Shop, Sports Camp, Sponsors, VIP Suites, TV Deal, World TV): tap to run them, upgrade them for more coins, reach star milestones that double profit, and hire coaches so they run by themselves and keep earning while you are away (up to 12 hours). Each level has its own prices, so money makers open one by one across the season and each new one earns far more than the last; tasks and event prizes show about how long they will take at your current speed. You name a multi-sport franchise with a team in baseball, soccer, basketball, football and hockey; each level is a season for the next sport, and every 5 levels the franchise moves up a league (Backyard, Little League, High School, College, Minor, Pro, All-Star, World, Galaxy, Legends, Hall of Fame, then Dynasty League 2, 3… forever), with tasks to finish; early levels take minutes, later ones days. Rewards are gems and Locker or Trophy Boxes of 45 star athletes (real stars shown by first initial and last name with team, jersey number and position, 9 per sport, on a Team Roster) that level up with copies and permanently boost a money maker in every level, double in their own sport. A 3½-day event is always running from level 3 (All-Star Weekend, Playoff Push, World Cup Fever, Winter Classic, Rivalry Week) on one schedule for everyone (Monday and Thursday noon UTC), with its own stadium, 30 prize tiers, a legend athlete to win and an event leaderboard. A free box every 4 hours and a Hype double-money boost every 4 hours replace ad videos. Signing in with the family account saves the franchise in the cloud and puts you on a leaderboard ranked by level.">
+<meta name="claude:search" content="Franchise Frenzy is an idle tap-and-upgrade sports team tycoon game for kids, with no ads. You run a sports team's money makers (Ticket Booth, Snack Stand, Team Shop, Sports Camp, Sponsors, VIP Suites, TV Deal, World TV): tap to run them, upgrade them for more coins, reach star milestones that double profit, and hire coaches so they run by themselves and keep earning while you are away (up to 12 hours). Each level has its own prices, so money makers open one by one across the season and each new one earns far more than the last; tasks and event prizes show about how long they will take at your current speed. You name a multi-sport franchise with a team in baseball, soccer, basketball, football and hockey; each level is a season for the next sport, and every 5 levels the franchise moves up a league (Backyard, Little League, High School, College, Minor, Pro, All-Star, World, Galaxy, Legends, Hall of Fame, then Dynasty League 2, 3… forever), with tasks to finish; early levels take minutes, later ones days. Rewards are gems, Fame and Locker or Trophy Boxes of 95 star athletes (real stars shown by first initial and last name with team, jersey number and position, on a Team Roster that explains how boosts work) that level up with copies and permanently boost a money maker in every level, more in their own sport. Gems also buy three daily athlete deals; Fame, a second currency from winning seasons and events, signs the exact athlete you want (Hall of Famers only this way) and buys front-office upgrades that last forever. A 3½-day event is always running from level 3 (All-Star Weekend, Playoff Push, World Cup Fever, Winter Classic, Rivalry Week) on one schedule for everyone (Monday and Thursday noon UTC), with its own stadium, 30 prize tiers, a legend athlete to win and an event leaderboard. A free box every 4 hours and a Hype double-money boost every 4 hours replace ad videos. Signing in with the family account saves the franchise in the cloud and puts you on a leaderboard ranked by level.">
 <link rel="icon" href="../icon-512.png">
 <link rel="apple-touch-icon" href="../icon-512.png">
 <style>
@@ -113,7 +113,8 @@ aside{width:320px;flex:none;display:flex;flex-direction:column;gap:10px;overflow
 .cardx b{display:block;font-size:15px}
 .cardx small{display:block;font-size:13px;color:#495057;font-weight:700}
 .cardx .tag{position:absolute;top:-10px;left:50%;transform:translateX(-50%);background:var(--red);color:#fff;border-radius:10px;font-size:12px;font-weight:900;padding:2px 8px;white-space:nowrap}
-.cardx.unowned{filter:grayscale(1);opacity:.45}
+.cardx.unowned{background:#e9ecef}
+.cardx.unowned .jwrap,.cardx.unowned b{filter:grayscale(1);opacity:.55}
 .cardx.reveal{animation:flip .5s both}
 @keyframes flip{from{transform:rotateY(90deg) scale(.6);opacity:0}}
 .cardx .meter{height:7px;background:#dee2e6;margin-top:6px}
@@ -158,6 +159,18 @@ aside{width:320px;flex:none;display:flex;flex-direction:column;gap:10px;overflow
 .rtabs{display:flex;gap:6px;justify-content:center;margin-top:10px;flex-wrap:wrap}
 .rtabs button{min-width:56px;min-height:48px;border-radius:14px;background:#e9ecef;font-size:22px;font-weight:800;padding:0 12px}
 .rtabs button.on{background:#4c6ef5;color:#fff}
+.explain{background:#f1f3f5;border-radius:16px;padding:10px 14px;margin-top:10px;text-align:left;font-size:15px}
+.explain summary{font-weight:800;cursor:pointer;min-height:32px;display:flex;align-items:center}
+.explain ul{margin:6px 0 0;padding-left:20px}.explain li{margin:4px 0}
+.brows{display:flex;flex-direction:column;gap:6px}
+.brow{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;background:#fff;border-radius:12px;padding:6px 10px}
+.brow .bn{font-weight:800;flex:1}.brow b{font-size:18px;color:#2b8a3e}.brow small{width:100%;color:#495057}
+.scoutbtn{margin-top:6px;width:100%;min-height:44px;border-radius:12px;background:var(--gold,#ffd43b);font-weight:900;font-size:15px}
+.scoutbtn:disabled{opacity:.45}
+.scoutbtn.fame,.btn.famebtn{background:#7048e8;color:#fff}
+.cardx small.how{color:#1971c2}
+.maxed{font-weight:900;white-space:nowrap}
+#sheet h3{margin:14px 0 4px;text-align:left}
 .franchise{display:flex;flex-direction:column;gap:8px;text-align:left}
 .frow{display:flex;align-items:center;gap:12px;background:#f1f3f5;border-radius:16px;padding:10px 14px}
 .frow.now{outline:3px solid var(--gold)}
@@ -226,6 +239,7 @@ aside{width:320px;flex:none;display:flex;flex-direction:column;gap:10px;overflow
     <div class="money">
       <div class="pill coins">🪙 <span id="coins">0</span></div>
       <div class="pill">💎 <span id="gems">0</span></div>
+      <div class="pill">🌟 <span id="fame">0</span></div>
       <span id="cloudDot" class="cloud"></span>
     </div>
     <button class="ib" id="hypeBtn" aria-label="Hype">📣<span class="lbl" id="hypeLbl">Hype</span></button>
